@@ -85,9 +85,9 @@ async def test_entities_for_dl026ha(hass):
     registry = dr.async_get(hass)
     device = registry.async_get_device_by_identifier((DOMAIN, LOCK_A["address"]), entry.entry_id)
     assert device.name == LOCK_A["name"]
-    # Arlec's lock, not "DL026HA by Tuya"; and no made-up hub it is "connected via".
+    # Orion's lock, not "DL026HA by Tuya"; and no made-up hub it is "connected via".
     assert (device.manufacturer, device.model, device.model_id) == (
-        "Arlec", "Grid Connect fingerprint door lock", "DL026HA")
+        "Orion", "Grid Connect fingerprint door lock", "DL026HA")
     assert device.via_device_id is None
     assert registry.async_get_device_by_identifier((DOMAIN, entry.entry_id), entry.entry_id) is None
 

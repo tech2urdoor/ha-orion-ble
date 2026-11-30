@@ -14,7 +14,7 @@ body:
     attributes:
       label: Brand and model
       description: As printed on the lock or its box.
-      placeholder: e.g. Arlec Grid Connect DL026HA
+      placeholder: e.g. Orion Grid Connect DL026HA
     validations:
       required: true
   - type: input

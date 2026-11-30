@@ -4,13 +4,13 @@
 
 Use Tuya Bluetooth smart locks from Home Assistant with no Tuya account, app, hub or cloud. Home Assistant
 pairs a new or factory-reset lock itself, with keys it makes, and from then on talks to the lock directly over
-Bluetooth. It's a community project and is [not affiliated with Tuya or Arlec](#disclaimer).
+Bluetooth. It's a community project and is [not affiliated with Tuya, Orion or Grid Connect](#disclaimer).
 
 It is built on Timur Kh's [tkhadimullin/tuya_ble_lock](https://github.com/tkhadimullin/tuya_ble_lock) (MIT), and
 [NOTICE.md](NOTICE.md) says what changed. Both use the domain `tuya_ble_lock`, so install one or the other, not both.
 
 > [!WARNING]
-> **Status: run on two Arlec models only**, the DL026HA fingerprint door lock and the DL101HA fingerprint
+> **Status: run on two Orion Grid Connect models only**, the DL026HA fingerprint door lock and the DL101HA fingerprint
 > padlock, through ESPHome Bluetooth proxies. Each was paired from factory by Home Assistant, unlocked,
 > given fingerprints and read for battery and activity. Any other Tuya lock needs a profile first, and may
 > need more than that. **This is a lock.** Keep a key or another way in while you try it.
@@ -137,7 +137,7 @@ from the original.
 
 ## Disclaimer
 
-This project is not affiliated with, endorsed by, or supported by Tuya or Arlec. Their names are used only to say
+This project is not affiliated with, endorsed by, or supported by Tuya, Orion or Grid Connect. Their names are used only to say
 which locks this works with. The protocol was worked out for interoperability, from open-source code and the
 Bluetooth traffic of locks the authors own.
 

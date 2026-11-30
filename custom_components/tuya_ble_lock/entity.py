@@ -29,7 +29,7 @@ class TuyaBLELockEntity(CoordinatorEntity):
     @property
     def device_info(self) -> DeviceInfo:
         # The maker and the model come from the profile: "DL101HA by Tuya" read as the name of a
-        # gateway. The lock is Arlec's, and DL101HA is its own model number.
+        # gateway. The lock is Orion's, and DL101HA is its own model number.
         # No via_device: the locks reach Home Assistant through the Bluetooth proxies, not a hub.
         profile = self.coordinator.profile or {}
         number = profile.get("model") or "BLE Smart Lock"

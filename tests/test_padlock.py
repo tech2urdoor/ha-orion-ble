@@ -1,4 +1,4 @@
-"""The Arlec DL101HA padlock (0.3.0) against a simulated padlock.
+"""The Orion DL101HA padlock (0.3.0) against a simulated padlock.
 
 The simulation follows what two real padlocks did when logged in to from a computer on 2026-11-14: protocol 3
 over service 1910 only, an empty device-info request, pair answered 02 (bound), a time request after the
@@ -506,8 +506,8 @@ async def test_padlock_entities(hass, padlock_b):
         "fingerprint_name", "add_fingerprint", "fingerprint", "delete_fingerprint", "fingerprints",
     )), ids
     device = dr.async_get(hass).async_get_device_by_identifier((DOMAIN, mac), entry.entry_id)
-    # "DL101HA by Tuya" read as a gateway. It is Arlec's padlock, model DL101HA.
-    assert (device.manufacturer, device.model, device.model_id) == ("Arlec", "Grid Connect fingerprint padlock", "DL101HA")
+    # "DL101HA by Tuya" read as a gateway. It is Orion's padlock, model DL101HA.
+    assert (device.manufacturer, device.model, device.model_id) == ("Orion", "Grid Connect fingerprint padlock", "DL101HA")
     assert device.via_device_id is None
     await hass.config_entries.async_unload(entry.entry_id)
 

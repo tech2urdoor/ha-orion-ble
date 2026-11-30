@@ -35,7 +35,7 @@ from .tuya_source import A201_PREFIX, FD50_PREFIX, MANUFACTURER_ID, decrypt_a201
 
 _LOGGER = logging.getLogger(__name__)
 
-# The one protocol 3 (A201) product here: the Arlec DL101HA padlock. A padlock's advert
+# The one protocol 3 (A201) product here: the Orion DL101HA padlock. A padlock's advert
 # doesn't carry its product id in plain text, so a paired one is given this profile.
 PADLOCK_PRODUCT = "etn50s9o"
 # Door locks the add screen offers to pair: only models worked out here. The DL026HA (2026-11-15: a new one
