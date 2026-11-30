@@ -1,0 +1,168 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "Add a Tuya Bluetooth lock",
+        "description": "How should Home Assistant get this lock's keys? Nothing is sent to the cloud either way.",
+        "menu_options": {
+          "pair": "Pair a new or reset lock (no app, no cloud)",
+          "keys": "Enter the lock's keys"
+        }
+      },
+      "keys": {
+        "title": "Enter a lock's keys",
+        "description": "For a lock in Bluetooth range that was set up before with keys you kept somewhere safe, such as a password manager. A door lock also needs its check code to unlock; a padlock doesn't.",
+        "data": {
+          "address": "Lock in range",
+          "name": "Name",
+          "product_id": "Model",
+          "device_id": "Device id",
+          "uuid": "uuid",
+          "local_key": "Local key",
+          "sec_key": "Sec key (optional)",
+          "login_scheme": "Login",
+          "check_code": "Check code, 8 digits (door locks)",
+          "member_slot": "Member slot the check code belongs to"
+        }
+      },
+      "pair": {
+        "title": "Pair a new or reset lock",
+        "description": "These padlocks and door locks are in Bluetooth range and say they aren't bound to anyone: new out of the box, or after a factory reset or an unbind. Home Assistant makes the lock's keys itself and keeps them; nothing goes to Tuya. Press Submit, then touch the lock's pad or keypad when the next screen asks: a padlock asleep doesn't answer.",
+        "data": {
+          "address": "Lock",
+          "name": "Name"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "This lock is already configured.",
+      "device_added": "Lock added. It will appear shortly.",
+      "not_supported": "Locks are added from the add screen: Pair a new or reset lock, or Enter the lock's keys.",
+      "no_devices_found": "No supported lock is in Bluetooth range that isn't already added.",
+      "pair_failed": "{name} wasn't paired ({answer}). The keys made for it are kept and will be used again. Touch its pad or keypad, then add it again: if the pair took after all, the list offers to finish an earlier pairing, and that only logs in to prove it.",
+      "no_unbound_padlocks": "No padlock or door lock in Bluetooth range says it isn't bound. Reset or unbind it (a new lock comes unbound), touch its pad or keypad to wake it, then try again."
+    },
+    "error": {
+      "bad_local_key": "A Tuya local key is 16 characters.",
+      "bad_device_id": "The device id is letters and digits only.",
+      "bad_uuid": "The uuid is letters and digits only.",
+      "uuid_mismatch": "That uuid isn't the one this lock advertises. Check you chose the right lock.",
+      "sec_key_needed": "This login needs the sec key.",
+      "bad_check_code": "The check code is 8 digits.",
+      "already_configured": "This lock is already configured."
+    },
+    "progress": {
+      "pair_wake": "Touch {name}'s pad or keypad once to wake it. A reset padlock may open on that touch, which does no harm. Pairing starts as soon as a Bluetooth proxy hears it, usually within a few seconds; this waits up to two minutes.",
+      "pairing": "Pairing {name}, then logging in under its new key to prove it. This takes up to two minutes."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Manage a lock",
+        "description": "Choose a lock to list, add or delete its fingerprints.",
+        "data": {
+          "lock": "Lock"
+        }
+      },
+      "lock_menu": {
+        "title": "Manage a lock",
+        "description": "What would you like to do with {name}?",
+        "menu_options": {
+          "list_fingerprints": "List its fingerprints (read from the lock)",
+          "add_fingerprint": "Add a fingerprint",
+          "delete_fingerprint": "Delete a fingerprint",
+          "unbind": "Unbind and remove it (wipes its fingerprints)",
+          "finish": "Done"
+        }
+      },
+      "add_fingerprint": {
+        "title": "Add a fingerprint to {name}",
+        "description": "Press Submit, then follow the screens. A padlock asleep is woken first: the next screen asks you to touch its pad once. Then don't press your finger until the padlock's light comes on for a finger (the screen then says Press now, a moment later). Then press the same finger about five times, moving it a little each time so the lock sees all of it, lifting it between presses and pressing again straight after each flash or beep. Once its light is on, the lock allows only a short time, roughly 10 seconds, for all of the presses together. Follow the lock's light, not this screen.",
+        "data": {
+          "member_id": "Member (pick one, or type a new number)",
+          "label": "Name for this fingerprint (optional)"
+        }
+      },
+      "delete_pick": {
+        "title": "Delete a fingerprint from {name}",
+        "description": "Choose the fingerprint. A padlock: touch its pad so it wakes, then press Submit straight away.",
+        "data": {
+          "fingerprint": "Fingerprint"
+        }
+      },
+      "unbind": {
+        "title": "Unbind {name}?",
+        "description": "This wipes every fingerprint on {name} and takes it out of Home Assistant. Until it is paired again, any finger opens it. To pair it again: Add integration, Tuya BLE Lock, Pair a reset padlock.\n\nTick the box, touch the padlock's pad so it wakes, then press Submit straight away.",
+        "data": {
+          "confirm": "Yes, unbind it"
+        }
+      },
+      "result": {
+        "title": "{name}",
+        "description": "{message}"
+      },
+      "result_end": {
+        "title": "{name}",
+        "description": "{message}"
+      }
+    },
+    "progress": {
+      "list_fingerprints": "Reading the list of fingerprints from {name}. A padlock asleep needs a touch on its pad first.",
+      "reading": "Reading the list of fingerprints from {name}. A padlock asleep needs a touch on its pad first.",
+      "enrol_wake": "Touch {name}'s pad or keypad once to wake it, then lift your finger and wait: the next screen says when its light is ready for the finger. This waits up to two minutes for a Bluetooth proxy to hear it.",
+      "enrol_wait": "Getting {name} ready for the finger. Don't press until its light comes on for a finger: a press before that counts as a wrong finger. Once the light is on, start pressing, even if this screen hasn't changed to Press now yet.",
+      "enrol_press": "Press now, quickly: {name} allows only a short time, roughly 10 seconds, for all of the presses together. Put the same finger on its pad about five times, moving it a little each time, lifting it between presses and pressing again straight after each flash or beep. Follow the lock's light, not this screen.\n\n{presses}",
+      "deleting": "Deleting the fingerprint from {name}, then reading what is left. A padlock asleep needs a touch on its pad first.",
+      "unbinding": "Unbinding {name}. A padlock asleep needs a touch on its pad first. A padlock doesn't answer an unbind, so this then waits to hear it say it is reset, which can take up to three minutes."
+    },
+    "abort": {
+      "no_locks": "No lock is set up yet, or the integration isn't loaded."
+    },
+    "error": {
+      "bad_member": "A member is a number from 1 to 100."
+    }
+  },
+  "entity": {
+    "lock": {
+      "lock": {
+        "name": "Lock"
+      }
+    },
+    "sensor": {
+      "battery": {
+        "name": "Battery"
+      },
+      "battery_state": {
+        "name": "Battery state"
+      }
+    },
+    "switch": {
+      "auto_lock": {
+        "name": "Auto-lock"
+      },
+      "double_lock": {
+        "name": "Double lock"
+      },
+      "persistent_connection": {
+        "name": "Persistent connection"
+      }
+    },
+    "select": {
+      "volume": {
+        "name": "Keypad sound"
+      }
+    },
+    "number": {
+      "auto_lock_time": {
+        "name": "Auto-lock delay"
+      }
+    },
+    "button": {
+      "refresh": {
+        "name": "Refresh status"
+      }
+    }
+  }
+}

@@ -1,0 +1,50 @@
+name: My lock isn't supported, or doesn't work
+description: Report your lock so support for it can be added. No coding needed.
+title: "[Lock] "
+labels: ["lock report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks. Reports like this are how the list of supported locks grows.
+
+        **Leave out anything that identifies your lock:** its Bluetooth address (like `AA:BB:CC:DD:EE:FF`), uuid, device id, local key and check code. Debug logs can include the check code, so read a log before pasting it.
+  - type: input
+    id: model
+    attributes:
+      label: Brand and model
+      description: As printed on the lock or its box.
+      placeholder: e.g. Arlec Grid Connect DL026HA
+    validations:
+      required: true
+  - type: input
+    id: product-id
+    attributes:
+      label: Tuya product id, if you know it
+      description: Home Assistant's Tuya integration lists it as product_id in a device's diagnostics.
+      placeholder: e.g. yjzyyfqc
+  - type: dropdown
+    id: what-happened
+    attributes:
+      label: What happened?
+      options:
+        - It isn't listed when I try to pair it
+        - Pairing failed
+        - It paired, but unlock doesn't work
+        - It works, but something is wrong (say what below)
+        - Everything works, I'm adding my lock to the table
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: advert
+    attributes:
+      label: What the lock advertises
+      description: Service UUIDs and service data UUIDs, from nRF Connect or Home Assistant's Bluetooth diagnostics. No address, please.
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: What you did, what you expected, and what happened. Home Assistant version, and whether the lock is reached through a local adapter or ESPHome proxies.
+    validations:
+      required: true

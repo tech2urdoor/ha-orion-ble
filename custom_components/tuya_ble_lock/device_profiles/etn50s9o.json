@@ -1,0 +1,101 @@
+{
+  "product_id": "etn50s9o",
+  "name": "Arlec Grid Connect DL101HA padlock",
+  "model": "DL101HA",
+  "manufacturer": "Arlec",
+  "model_name": "Grid Connect fingerprint padlock",
+  "category": "ms",
+  "protocol_version": 3,
+  "frame_version": 2,
+  "device_info_body": "",
+  "auto_push_wait": 1.5,
+  "post_info_wait": 0,
+  "ack_reports": true,
+  "event_answer": "00",
+  "setup": "pair_unbound",
+  "sleeps": true,
+  "read_on_request": true,
+  "login_rest": 330,
+  "entities": {
+    "lock": {
+      "unlock_dp": 6,
+      "control": "unlock_button",
+      "unlock_type": "bool",
+      "remote_lock": false,
+      "no_lock_reason": "A padlock locks when its shackle is pushed shut. It has no lock command, so none was sent.",
+      "state": {
+        "key": "motor_state",
+        "unlocked_value": true
+      },
+      "confirm_seconds": 10,
+      "settle_seconds": 2.0,
+      "confirm_dps": [47, 6],
+      "resend_after": 15,
+      "recheck_after_unlock": [60, 120, 180, 300, 600, 900]
+    },
+    "battery_sensor": {
+      "dp": [
+        8
+      ]
+    }
+  },
+  "services": {
+    "add_fingerprint": {
+      "dp": 1,
+      "touch_first": true,
+      "timeout": 120
+    },
+    "delete_credential": {
+      "dp": 2,
+      "touch_first": true,
+      "timeout": 15
+    },
+    "list_credentials": {
+      "dp": 54,
+      "timeout": 12
+    }
+  },
+  "state_map": {
+    "8": {
+      "key": "battery_percent",
+      "parse": "int"
+    },
+    "47": {
+      "key": "motor_state",
+      "parse": "bool"
+    }
+  },
+  "activity": {
+    "12": {
+      "method": "fingerprint",
+      "parse": "int",
+      "label": "Fingerprint {value}"
+    },
+    "19": {
+      "method": "bluetooth",
+      "parse": "int",
+      "label": "Bluetooth, member {value}"
+    },
+    "21": {
+      "method": "alarm",
+      "parse": "int",
+      "names": [
+        "wrong_finger",
+        "wrong_password",
+        "wrong_card",
+        "wrong_face",
+        "tongue_bad",
+        "too_hot",
+        "unclosed_time",
+        "tongue_not_out",
+        "pry",
+        "key_in",
+        "low_battery",
+        "power_off",
+        "shock"
+      ],
+      "label": "Alarm: {name}"
+    }
+  },
+  "notes": "Seen on two DL101HA padlocks, firmware 2.1 and 2.8: protocol 3 over service 1910, login under md5(local_key[:6]) with an empty device-info request, pair answers 02 (bound). The padlock asks the time (0x8011) and only then reports 69, 8 (battery, sent by the padlock itself), 47, 40 and 33 as 0x8001, then its own event log as 0x8003, one event a frame with a 4-byte Unix time. DP 6 = true opens it; DP 47 = true is acknowledged and does nothing. 47 is the motor, not the shackle: one padlock logged a fingerprint unlock while its shackle stuck. DP 46 (manual_lock, the cloud's control) untried. Not known: whether 47 goes false when the padlock relocks. frame_version 2 because firmware 2.8 ignores data point writes framed as 3 (Smart Life frames both firmware versions as 2); setup pair_unbound because a padlock that advertises not bound takes an unencrypted pair with keys made here (unbind 0x0005 gets it there, and wipes its fingerprints); enrol on DP 1, delete on DP 2 (answer about 4.5 s later), list on DP 54 (00 00 then hw/03/member/01 per fingerprint, 0100 when empty); an enrol or delete needs a touch on the pad just before the connection, hence touch_first. Fingerprint numbers start at 60. Through Bluetooth proxies on 0.4.6, answered empty, the padlock replays its oldest stored event (0x8003) about 1.3 s after login, and an unlock written straight after login was lost once (cause not proven) and slow twice. Hence 0.4.7: event_answer 00 (Tuya's lock code drops a stored record answered 00) except during a fingerprint add or delete, which stay on the empty answers they were first proven with; settle_seconds, a wait for the padlock to go quiet before DP 6; confirm_dps and resend_after, one more unlock if neither 47 nor 6 reports opening; auto_push_wait and post_info_wait, which cut 8.5 s of login waits the padlock never used. On 0.4.7 neither padlock replayed anything at login and an event answered 00 didn't come back, so 00 drops it; with no replay, DP 6 was still answered 5.7 and 6.0 s after it was sent and the motor reported about 8 s after, so that wait is the padlock's own. Firmware 2.1, through one proxy, 31 login attempts: inside about five minutes of its last login it ignored 18 of 20 new ones (no answer at all to the device-info request, on the first link or later ones), and after that it answered 9 of 10. A status query (0x0003), which these padlocks answer with no data points, wasn't the cause: it ignored logins after sessions without one too. Firmware 2.8 answered every time. Hence 0.4.9: login_rest 330, so a background read inside the rest makes one attempt and starts no 10-minute pause, and a press waits the rest out and tries again; and no query_status (battery comes in the login report)."
+}

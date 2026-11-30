@@ -1,0 +1,292 @@
+add_pin:
+  name: Add PIN code
+  description: >
+    Enroll a PIN code on one or more Tuya BLE locks for a specific member.
+    The PIN will be stored in the lock's memory and associated with the member.
+  fields:
+    device_id:
+      name: Lock device
+      description: The lock device(s) to add the PIN to.
+      required: true
+      selector:
+        device:
+          integration: tuya_ble_lock
+    person:
+      name: Person
+      description: HA person to associate this credential with. Leave empty for a generic member.
+      required: false
+      selector:
+        entity:
+          domain: person
+    pin_code:
+      name: PIN code
+      description: The PIN digits (6-10 digits, numbers only).
+      required: true
+      selector:
+        text:
+    admin:
+      name: Admin credential
+      description: Whether this is an admin credential.
+      required: false
+      default: false
+      selector:
+        boolean:
+
+add_fingerprint:
+  name: Enrol a fingerprint
+  description: >
+    Enrol a fingerprint on a Tuya BLE lock. The person must be at the lock and touch the
+    reader about six times as it prompts. Each step fires a tuya_ble_lock_enrollment event.
+    Answers with the member and the lock's hardware number for the new fingerprint.
+  fields:
+    device_id:
+      name: Lock device
+      required: true
+      selector:
+        device:
+          integration: tuya_ble_lock
+    member_id:
+      name: Member number on the lock
+      description: >
+        The lock's own member slot (1-100), for example one the Smart Life app made.
+        Read them with List credentials, "from the lock". Leave empty to take a new slot.
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 100
+          mode: box
+    member_name:
+      name: Member name
+      description: Name kept in Home Assistant for a new member.
+      required: false
+      selector:
+        text:
+    person:
+      name: Person
+      description: HA person to associate this credential with. Leave empty for a generic member.
+      required: false
+      selector:
+        entity:
+          domain: person
+    admin:
+      name: Admin credential
+      required: false
+      default: false
+      selector:
+        boolean:
+    timeout:
+      name: Time allowed
+      description: Seconds to wait for all the touches.
+      required: false
+      default: 90
+      selector:
+        number:
+          min: 20
+          max: 240
+          unit_of_measurement: s
+    unique_id:
+      name: Cloud ID (advanced)
+      description: >
+        Two-byte ID that Tuya's current reference ends the request with. Leave empty unless
+        the lock ignores the request without it.
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 65535
+          mode: box
+
+add_card:
+  name: Start card enrollment
+  description: >
+    Begin NFC/RFID card enrollment on a Tuya BLE lock. Tap the card on the
+    sensor when prompted.
+  fields:
+    device_id:
+      name: Lock device
+      required: true
+      selector:
+        device:
+          integration: tuya_ble_lock
+    person:
+      name: Person
+      description: HA person to associate this credential with. Leave empty for a generic member.
+      required: false
+      selector:
+        entity:
+          domain: person
+    admin:
+      name: Admin credential
+      required: false
+      default: false
+      selector:
+        boolean:
+
+delete_credential:
+  name: Delete credential
+  description: >
+    Delete credentials from a lock. Use person + type to delete by member,
+    or credential_id for a specific credential (from list_credentials).
+  fields:
+    device_id:
+      name: Lock device
+      required: true
+      selector:
+        device:
+          integration: tuya_ble_lock
+    person:
+      name: Person
+      description: Delete credentials belonging to this person.
+      required: false
+      selector:
+        entity:
+          domain: person
+    cred_type:
+      name: Credential type
+      description: Only delete this type (leave empty for all types).
+      required: false
+      selector:
+        select:
+          options:
+            - label: PIN
+              value: pin
+            - label: Fingerprint
+              value: fingerprint
+            - label: Card
+              value: card
+    credential_id:
+      name: Credential ID (advanced)
+      description: Delete a specific credential by UUID (from list_credentials service).
+      required: false
+      selector:
+        text:
+    member_id:
+      name: Member number on the lock
+      description: With hardware number and credential type, delete that one method, even one Smart Life enrolled.
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 100
+          mode: box
+    hw_id:
+      name: Hardware number
+      description: The lock's number for this one fingerprint, PIN or card.
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 254
+          mode: box
+    admin:
+      name: Admin credential
+      description: Set when the method belongs to an admin.
+      required: false
+      default: false
+      selector:
+        boolean:
+
+list_credentials:
+  name: List credentials
+  description: >
+    List the credentials Home Assistant enrolled on a lock. With "from the lock", also ask
+    the lock which methods it holds (data point 54), including ones Smart Life enrolled.
+    That only reads; nothing on the lock changes.
+  fields:
+    device_id:
+      name: Lock device
+      required: true
+      selector:
+        device:
+          integration: tuya_ble_lock
+    from_lock:
+      name: From the lock
+      required: false
+      default: false
+      selector:
+        boolean:
+
+create_temp_password:
+  name: Create temporary password
+  description: >
+    Create a time-limited temporary password on the lock (DP 51).
+  fields:
+    device_id:
+      name: Lock device
+      required: true
+      selector:
+        device:
+          integration: tuya_ble_lock
+    name:
+      name: Password name
+      required: true
+      selector:
+        text:
+    pin_code:
+      name: PIN digits
+      required: true
+      selector:
+        text:
+    effective_time:
+      name: Start time
+      required: true
+      selector:
+        datetime:
+    expiry_time:
+      name: End time
+      required: true
+      selector:
+        datetime:
+
+probe_login:
+  name: Probe login
+  description: >
+    Diagnostic. Sends the lock the first login message (a device-info request) in several
+    shapes and reports which ones it answers. It moves nothing and changes nothing on the lock.
+  fields:
+    device_id:
+      name: Lock device
+      description: The lock to probe.
+      required: true
+      selector:
+        device:
+          integration: tuya_ble_lock
+
+probe_session:
+  name: Probe session
+  description: >
+    Diagnostic. Logs in to the lock afresh, runs the given read-only steps, holds the link
+    and answers with every frame the lock sent. Steps: record (answer data point 69 as the
+    Smart Life app does), query or query:HEX (status query), sync or sync:HEX (member list),
+    wait:N. Keys and check codes are never in the answer.
+  fields:
+    device_id:
+      name: Lock device
+      required: true
+      selector:
+        device:
+          integration: tuya_ble_lock
+    steps:
+      name: Steps
+      required: false
+      selector:
+        text:
+          multiple: true
+    hold:
+      name: Hold for
+      required: false
+      default: 20
+      selector:
+        number:
+          min: 0
+          max: 900
+          unit_of_measurement: s
+    login:
+      name: Login overrides
+      description: >
+        For this one login only: auto_push_wait and post_info_wait (seconds), status_query
+        (true or false). Anything left out comes from the lock's profile.
+      required: false
+      selector:
+        object:

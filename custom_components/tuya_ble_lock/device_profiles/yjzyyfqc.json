@@ -1,0 +1,122 @@
+{
+  "product_id": "yjzyyfqc",
+  "name": "Arlec Grid Connect DL026HA",
+  "model": "DL026HA",
+  "manufacturer": "Arlec",
+  "model_name": "Grid Connect fingerprint door lock",
+  "category": "jtmspro",
+  "protocol_version": 4,
+  "read_on_request": true,
+  "login_device_info_body": "00f3",
+  "pair_member": true,
+  "auto_push_wait": 0.5,
+  "post_info_wait": 0,
+  "login_status_query": true,
+  "entities": {
+    "lock": {
+      "unlock_dp": 71,
+      "behavior": "latching",
+      "remote_lock": false,
+      "state": {
+        "key": "motor_state",
+        "unlocked_value": true
+      },
+      "confirm_seconds": 8
+    },
+    "battery_sensor": {
+      "dp": [
+        8
+      ],
+      "record_ack": true
+    },
+    "battery_low": {
+      "alarm": "low_battery"
+    },
+    "volume_select": {
+      "dp": 31,
+      "dp_type": "enum",
+      "options": [
+        "mute",
+        "normal"
+      ]
+    },
+    "passage_mode_switch": {
+      "dp": 33,
+      "dp_type": "bool"
+    },
+    "auto_lock_time_number": {
+      "dp": 36,
+      "dp_type": "value",
+      "min": 1,
+      "max": 1800,
+      "unit": "s"
+    }
+  },
+  "services": {
+    "add_fingerprint": {
+      "dp": 1,
+      "sync_dp": 54
+    },
+    "delete_credential": {
+      "dp": 2
+    },
+    "list_credentials": {
+      "dp": 54
+    }
+  },
+  "state_map": {
+    "8": {
+      "key": "battery_percent",
+      "parse": "int"
+    },
+    "31": {
+      "key": "volume",
+      "parse": "raw_byte"
+    },
+    "33": {
+      "key": "auto_lock",
+      "parse": "bool"
+    },
+    "36": {
+      "key": "auto_lock_time",
+      "parse": "int"
+    },
+    "47": {
+      "key": "motor_state",
+      "parse": "bool"
+    }
+  },
+  "activity": {
+    "12": {
+      "method": "fingerprint",
+      "parse": "int",
+      "label": "Fingerprint {value}"
+    },
+    "19": {
+      "method": "bluetooth",
+      "parse": "int",
+      "label": "Bluetooth, member {value}"
+    },
+    "21": {
+      "method": "alarm",
+      "parse": "int",
+      "names": [
+        "wrong_finger",
+        "wrong_password",
+        "wrong_card",
+        "wrong_face",
+        "tongue_bad",
+        "too_hot",
+        "unclosed_time",
+        "tongue_not_out",
+        "pry",
+        "key_in",
+        "low_battery",
+        "power_off",
+        "shock"
+      ],
+      "label": "Alarm: {name}"
+    }
+  },
+  "notes": "Battery (8) never comes in the login report or to a status query, nor after a power-up with fresh cells, a motor run, a fingerprint opening or a Bluetooth unlock, unless the login keeps to the timing below. A fingerprint opening arrives at the next login as a stored 0x8007 (data point 12 = fingerprint number, flags 0x00); a Bluetooth unlock reports 19 = member. Activity 21 takes alarm_lock's names in Tuya's standard order, as the DL101HA padlock's cloud spec lists them; not checked against this model's spec, so a Last activity reading 'Alarm: low battery' should be compared with the lock's own beeps once. battery_low turns on at that alarm (battery_low.py decides when it clears). record_ack answers data point 69 on each refresh, as the Smart Life app does when it opens the lock's page: ff ff, member slot, check code, 00 (0.4.14; an HCI snoop of the app showed the lock then reporting battery, where the unlock order sent until then got nothing). 0.4.14 alone brought no battery: the lock sends its login report within 0.75 s of the pair, before the time is answered and without data point 8, where to Smart Life it waited 1.8 s and sent 8 at the end. 0.4.15 logs in as the app does in two more places: login_device_info_body 00f3 (the MTU the app announces; pairing a new lock keeps 0014) and pair_member, the member slot after the pair's 44 bytes. That brought none either: the lock took the new pair and still sent its report 0.25 s after it, once, without 8; a status query after the login got 00 and nothing more. To Smart Life the lock said nothing after the pair until the phone had queried status, answered the time and answered 69, then reported three times 3.6 s apart, 8 at the end of the first two. What still differed was before the pair: upstream's waits (5 s for a push and 3.5 s after device info, about 9 s from notify to pair) where Smart Life pairs 9 ms after the device-info answer, about 1 s after connecting. Hence 0.4.16: auto_push_wait 0.5, post_info_wait 0, login_status_query (0x0003 between the pair answer and the time answer, the app's order); and for every protocol 4 lock the time answer's zone includes daylight saving and data point writes are numbered from 1 per login (were 0). 0.4.16 got battery from four DL026HA locks: probes showed the timing alone is what matters, the lock leaving out data point 8 when the pair comes 6 to 9 s after the link is up (it sent it at 1.2, 4.9 and 5.7 s, not at 9.4 s); login_status_query isn't needed for it. Credential services: fingerprints only so far; PIN and card payloads are untested on this model."
+}
