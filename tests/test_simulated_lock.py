@@ -19,6 +19,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from custom_components.tuya_ble_lock import ble_protocol, ble_session
+from custom_components.tuya_ble_lock import coordinator as coordinator_module
 from custom_components.tuya_ble_lock.const import DOMAIN
 
 from .conftest import LOCK_A, LOCK_B
@@ -218,6 +219,23 @@ async def test_a_refresh_asks_the_lock_for_its_battery(hass, clock):
         assert simulated.status_queries == 2
         assert hass.states.get(battery).state == "77"
         await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_a_host_booted_a_minute_ago_still_reads_its_locks(hass, clock):
+    # 0.4.18. time.monotonic() counts from the host's boot. Up to 0.4.17 "never failed" was stored as 0.0,
+    # so on a host up for less than the 10-minute pause after a failed login every read looked like it
+    # came straight after a failure and was skipped: the first reads after a Home Assistant machine
+    # boots, and every read on a fresh CI runner.
+    clock.now = 60.0
+    fake_time, _ = fake_modules(clock)
+    simulated = SimulatedLock(LOCK_B)
+    with patch.object(coordinator_module, "time", fake_time):
+        entry, entity_id, coordinator, patches = await _setup(hass, LOCK_B, simulated)
+        with patches[0], patches[1]:
+            await coordinator.async_refresh()
+            await hass.async_block_till_done()
+            assert simulated.pair_data is not None
+            await hass.config_entries.async_unload(entry.entry_id)
 
 
 async def test_a_lock_with_a_different_key_is_never_commanded(hass, clock):

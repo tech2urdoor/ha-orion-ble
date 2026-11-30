@@ -1,11 +1,7 @@
 MIT License
 
-Copyright (c) 2026 Timur Kh (tkhadimullin), for the original tuya_ble_lock
+Copyright (c) 2026 Timur Kh (tkhadimullin)
 Copyright (c) 2026 tech2urdoor
-
-This project began as a copy of https://github.com/tkhadimullin/tuya_ble_lock
-at commit 8cb37ed8e1d2a081d4cfde5333854f66e3ca59af, whose README states the
-MIT licence. NOTICE.md says what has changed since.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

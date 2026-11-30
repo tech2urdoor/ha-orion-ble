@@ -75,6 +75,9 @@ SETTLE_LONGEST_SECONDS = 6.0
 
 # Cooldown: don't retry connection if last failure was within this window
 CONNECT_COOLDOWN_SECONDS = 600  # 10 minutes
+# "No failed login yet" for _last_connect_failure. time.monotonic() counts from the host's boot, so 0.0 is
+# not "long ago": up to 0.4.17 a host up for less than the cooldown skipped every read.
+NEVER_FAILED = float("-inf")
 
 # A Bluetooth unlock in a padlock's log is put down to an Unlock pressed in Home Assistant when it
 # is logged up to this long after the press (or a little before, for clock drift).
@@ -112,7 +115,7 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
         self._listener_task: asyncio.Task | None = None
         self._persistent_connection: bool = False
         self._keepalive_task: asyncio.Task | None = None
-        self._last_connect_failure: float = 0.0  # monotonic timestamp
+        self._last_connect_failure: float = NEVER_FAILED  # monotonic timestamp
         self._stopping: bool = False
         self._warned_default_code: bool = False
         # When the lock itself last reported its battery (time.time()), if ever.
@@ -479,7 +482,7 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
     async def _async_request_read(self) -> None:
         try:
             self.request_reads += 1
-            self._last_connect_failure = 0.0  # it is advertising now, whatever failed before
+            self._last_connect_failure = NEVER_FAILED  # it is advertising now, whatever failed before
             await self.async_refresh()
         finally:
             self._request_read = None
@@ -682,7 +685,7 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
         The 10-minute pause after a failed login is for the 12-hour poll. Inside it a press did nothing
         and said nothing.
         """
-        self._last_connect_failure = 0.0
+        self._last_connect_failure = NEVER_FAILED
         started = time.monotonic()
         self._manual_refresh = True
         try:
