@@ -38,7 +38,7 @@ from .tuya_source import any_advert_uuid, is_tuya_advert
 
 _LOGGER = logging.getLogger(__name__)
 
-HUB_TITLE = "Tuya BLE Locks"
+HUB_TITLE = "Orion BLE Locks"
 
 # A Tuya local key is 16 characters; anything else is a paste gone wrong.
 LOCAL_KEY_LENGTH = 16

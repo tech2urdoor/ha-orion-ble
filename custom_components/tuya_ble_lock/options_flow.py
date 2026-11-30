@@ -400,7 +400,7 @@ class TuyaBLELockOptionsFlow(config_entries.OptionsFlow):
         self.hass.config_entries.async_schedule_reload(self.config_entry.entry_id)
         return self._result(
             f"{name} is unbound and its fingerprints are wiped. Until it is set up again it opens to any "
-            "finger. To set it up: Settings, Devices & services, Add integration, Tuya BLE Lock, "
+            "finger. To set it up: Settings, Devices & services, Add integration, Orion BLE Lock, "
             "Pair a reset padlock.",
             then_menu=False,
         )

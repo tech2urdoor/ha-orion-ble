@@ -1,8 +1,8 @@
 <img src="custom_components/tuya_ble_lock/brand/icon.png" alt="" width="96" align="right">
 
-# Tuya BLE Lock for Home Assistant
+# Orion BLE Lock for Home Assistant
 
-Use Tuya Bluetooth smart locks from Home Assistant with no Tuya account, app, hub or cloud. Home Assistant
+Use Orion Grid Connect and other Tuya Bluetooth smart locks from Home Assistant with no Tuya account, app, hub or cloud. Home Assistant
 pairs a new or factory-reset lock itself, with keys it makes, and from then on talks to the lock directly over
 Bluetooth. It's a community project and is [not affiliated with Tuya, Orion or Grid Connect](#disclaimer).
 
@@ -56,14 +56,14 @@ project this one began as and have not been run with this version. A lock withou
 
 It isn't in HACS's default list yet, so add it as a custom repository:
 
-[![Open your Home Assistant instance and add this repository to HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=tech2urdoor&repository=ha-tuya-ble-lock&category=integration)
+[![Open your Home Assistant instance and add this repository to HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=tech2urdoor&repository=ha-orion-ble&category=integration)
 
 Or by hand:
 
 1. In HACS (called **Marketplace** in newer versions of Home Assistant), open the menu at the top right and choose
    **Custom repositories**.
-2. Add `https://github.com/tech2urdoor/ha-tuya-ble-lock` with the type **Integration**.
-3. Find **Tuya BLE Lock**, download it, and restart Home Assistant.
+2. Add `https://github.com/tech2urdoor/ha-orion-ble` with the type **Integration**.
+3. Find **Orion BLE Lock**, download it, and restart Home Assistant.
 
 ### By hand
 
@@ -73,7 +73,7 @@ Copy `custom_components/tuya_ble_lock` into your Home Assistant `custom_componen
 
 1. If the lock is in the Smart Life or Grid Connect app, remove it there first, or factory-reset it. A new lock
    comes ready.
-2. In **Settings → Devices & services**, choose **Add integration** and search for **Tuya BLE Lock**. Do this for
+2. In **Settings → Devices & services**, choose **Add integration** and search for **Orion BLE Lock**. Do this for
    each lock: the first one creates the integration's entry, and every later lock joins it.
 3. Choose **Pair a new or reset lock (no app, no cloud)** and pick the lock. Only locks in range that say they
    aren't bound are listed.

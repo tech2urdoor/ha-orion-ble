@@ -1,5 +1,5 @@
 blank_issues_enabled: true
 contact_links:
   - name: What differs from the original integration
-    url: https://github.com/tech2urdoor/ha-tuya-ble-lock/blob/main/NOTICE.md
+    url: https://github.com/tech2urdoor/ha-orion-ble/blob/main/NOTICE.md
     about: Every change from tkhadimullin/tuya_ble_lock, and why.

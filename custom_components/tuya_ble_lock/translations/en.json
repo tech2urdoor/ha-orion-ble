@@ -94,7 +94,7 @@
       },
       "unbind": {
         "title": "Unbind {name}?",
-        "description": "This wipes every fingerprint on {name} and takes it out of Home Assistant. Until it is paired again, any finger opens it. To pair it again: Add integration, Tuya BLE Lock, Pair a reset padlock.\n\nTick the box, touch the padlock's pad so it wakes, then press Submit straight away.",
+        "description": "This wipes every fingerprint on {name} and takes it out of Home Assistant. Until it is paired again, any finger opens it. To pair it again: Add integration, Orion BLE Lock, Pair a reset padlock.\n\nTick the box, touch the padlock's pad so it wakes, then press Submit straight away.",
         "data": {
           "confirm": "Yes, unbind it"
         }

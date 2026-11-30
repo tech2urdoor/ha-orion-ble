@@ -4,7 +4,7 @@ The most useful contribution is a report on your own lock, and it needs no codin
 
 ## Report your lock
 
-[Open a lock report](https://github.com/tech2urdoor/ha-tuya-ble-lock/issues/new?template=lock-report.yml) and say:
+[Open a lock report](https://github.com/tech2urdoor/ha-orion-ble/issues/new?template=lock-report.yml) and say:
 
 - the brand and model printed on the lock or its box,
 - its Tuya product id, if you know it (Home Assistant's own Tuya integration lists it as `product_id` in a device's
