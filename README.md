@@ -6,6 +6,9 @@ Use Tuya Bluetooth smart locks from Home Assistant with no Tuya account, app, hu
 pairs a new or factory-reset lock itself, with keys it makes, and from then on talks to the lock directly over
 Bluetooth. It's a community project and is [not affiliated with Tuya or Arlec](#disclaimer).
 
+It is built on Timur Kh's [tkhadimullin/tuya_ble_lock](https://github.com/tkhadimullin/tuya_ble_lock) (MIT), and
+[NOTICE.md](NOTICE.md) says what changed. Both use the domain `tuya_ble_lock`, so install one or the other, not both.
+
 > [!WARNING]
 > **Status: run on two Arlec models only**, the DL026HA fingerprint door lock and the DL101HA fingerprint
 > padlock, through ESPHome Bluetooth proxies. Each was paired from factory by Home Assistant, unlocked,
