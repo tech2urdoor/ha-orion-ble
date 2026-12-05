@@ -119,6 +119,20 @@ Fingerprints added in another app before have no name here, so the device page c
 `add_pin`, `add_card` and `create_temp_password` exist but have not been tested on either model. `probe_login` and
 `probe_session` are diagnostics: they report how a lock answers a login and change nothing on it.
 
+## Diagnostics for a bug report
+
+Diagnostics are the first thing to attach to an issue, before a debug log. To download them, go to **Settings →
+Devices & services → Orion BLE Lock**. Open the **⋮** menu and choose **Download diagnostics** for all your locks.
+For one lock, open its device page and choose **Download diagnostics** from that page's menu. Making them sends
+nothing to a lock. They report only what Home Assistant already holds.
+
+For each lock the file holds the model and its profile, whether the lock's keys and check code are present, the
+connection and login state, when a proxy last heard it and how strongly, the lock's reported state and battery,
+the last read and its error, the last opening by method, and how many fingerprints, passwords and cards are
+recorded. Locks are numbered, not listed by address. It leaves out every key, id, uuid and check code, Bluetooth
+addresses, the names of locks, people, fingerprints and temporary passwords, who opened a lock, and the proxies'
+names. Those are also removed from inside error messages. Look through the file before you attach it.
+
 ## Privacy
 
 The integration makes no network requests. Everything happens between Home Assistant and the lock over Bluetooth.
