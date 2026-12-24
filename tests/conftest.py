@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
 FD50 = "0000fd50-0000-1000-8000-00805f9b34fb"
 
@@ -176,3 +179,34 @@ def tuya_entry(hass):
     devices = {lock["id"]: tuya_device(lock) for lock in (LOCK_A, LOCK_B)}
     entry.runtime_data = SimpleNamespace(manager=SimpleNamespace(device_map=devices))
     return entry
+
+
+def _is_listener(task: asyncio.Future) -> bool:
+    """The notification listener. (An executor job is in the same set as a plain future, which has no name.)"""
+    return isinstance(task, asyncio.Task) and task.get_name().startswith("tuya_ble_lock_listener_")
+
+
+async def background_done(hass, limit: float = 30.0) -> None:
+    """Wait for all background work and for the idle timer to drop the link, without sitting out its minute.
+
+    The notification listener is a background task that runs for as long as the BLE link is up, so
+    hass.async_block_till_done(wait_background_tasks=True) waited coordinator.IDLE_DISCONNECT_SECONDS for real.
+    Here the reads, status fetches and fingerprint jobs finish first. Once only listeners are left, Home
+    Assistant's clock is put past the idle time, so the integration's own timer drops the link and the listener
+    ends. A test goes on from where the real minute left it: link down, nothing running.
+    """
+    from custom_components.tuya_ble_lock.coordinator import IDLE_DISCONNECT_SECONDS
+
+    loop = asyncio.get_running_loop()
+    end = loop.time() + limit
+    while True:
+        await hass.async_block_till_done()
+        running = [task for task in hass._background_tasks if not task.done()]
+        if not running:
+            return
+        assert loop.time() < end, f"still running: {running}"
+        working = [task for task in running if not _is_listener(task)]
+        if working:
+            await asyncio.wait(working, timeout=limit)
+        else:
+            async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=IDLE_DISCONNECT_SECONDS))

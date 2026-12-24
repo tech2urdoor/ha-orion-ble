@@ -30,7 +30,7 @@ from custom_components.tuya_ble_lock import ble_protocol, ble_session
 from custom_components.tuya_ble_lock.ble_protocol import parse_v3_report
 from custom_components.tuya_ble_lock.const import CRED_FINGERPRINT, DOMAIN
 
-from .conftest import LOCK_B
+from .conftest import LOCK_B, background_done
 from .test_simulated_lock import SRAND, SimulatedLock, _setup, clock  # noqa: F401 - clock is a fixture
 
 W2B = "00002b11-0000-1000-8000-00805f9b34fb"
@@ -655,7 +655,7 @@ async def test_a_padlock_that_asks_for_a_connection_is_read_so_last_activity_fol
 
     async def advert(flag):
         coordinator.async_on_advert(_advert(flag))
-        await hass.async_block_till_done(wait_background_tasks=True)
+        await background_done(hass)
 
     with patches[0], patches[1]:
         logins = simulated.time_answers
@@ -689,7 +689,7 @@ async def test_a_padlock_that_asks_for_a_connection_is_read_so_last_activity_fol
         await advert(0x80)
         async with coordinator._op_lock:
             coordinator.async_on_advert(_advert(0x81))
-        await hass.async_block_till_done(wait_background_tasks=True)
+        await background_done(hass)
         assert coordinator.request_reads == 2
         await hass.config_entries.async_unload(entry.entry_id)
     assert state == "Alex Right thumb (fingerprint 60)"
@@ -703,7 +703,7 @@ async def test_a_request_seen_first_is_read_and_ignores_an_earlier_failed_connec
         coordinator._last_connect_failure = time.monotonic()  # a poll just failed
         logins = simulated.time_answers
         coordinator.async_on_advert(_advert(0x81))  # up already the first time it is seen
-        await hass.async_block_till_done(wait_background_tasks=True)
+        await background_done(hass)
         assert simulated.time_answers == logins + 1
         await hass.config_entries.async_unload(entry.entry_id)
 
@@ -731,13 +731,13 @@ async def test_a_stale_flag_on_a_far_proxy_is_not_a_request(hass, padlock_b, clo
         with patch.object(bt, "async_scanner_devices_by_address",
                           return_value=seen_by((-92, 0x81, 1), (-81, 0x80, 1), (-60, 0x81, 300))):
             coordinator.async_on_advert(_advert(0x81))
-            await hass.async_block_till_done(wait_background_tasks=True)
+            await background_done(hass)
         assert coordinator.request_reads == 0  # (the -60 copy is five minutes old)
         # The near proxy says it too: a request.
         with patch.object(bt, "async_scanner_devices_by_address",
                           return_value=seen_by((-92, 0x81, 1), (-81, 0x81, 0))):
             coordinator.async_on_advert(_advert(0x81))
-            await hass.async_block_till_done(wait_background_tasks=True)
+            await background_done(hass)
         assert coordinator.request_reads == 1
         await hass.config_entries.async_unload(entry.entry_id)
 
@@ -759,7 +759,7 @@ async def test_a_door_lock_that_asks_for_a_connection_is_read(hass, clock):
 
     async def advert(info):
         coordinator.async_on_advert(info)
-        await hass.async_block_till_done(wait_background_tasks=True)
+        await background_done(hass)
 
     with patches[0], patches[1]:
         await advert(_door_advert(0x49))
@@ -776,17 +776,17 @@ async def test_the_startup_read_waits_for_a_proxy_to_hear_the_lock(hass, padlock
     # read was skipped and the padlock's state stayed unknown. Now it is read when a proxy first hears it.
     simulated = SimulatedPadlock(LOCK_B)
     entry, _, coordinator, patches = await _setup(hass, LOCK_B, simulated)
-    await hass.async_block_till_done(wait_background_tasks=True)
+    await background_done(hass)
     assert coordinator._read_when_heard is True  # no proxy in the test: none has heard it
     with patches[0], patches[1]:
         logins = simulated.time_answers
         coordinator.async_on_advert(_advert(0x80))
-        await hass.async_block_till_done(wait_background_tasks=True)
+        await background_done(hass)
         assert simulated.time_answers == logins + 1 and coordinator._read_when_heard is False
         assert hass.states.get(_controls(hass)[1]).state in ("on", "off")  # locked or unlocked, no longer unknown
         await coordinator._session.async_disconnect()
         coordinator.async_on_advert(_advert(0x80))
-        await hass.async_block_till_done(wait_background_tasks=True)
+        await background_done(hass)
         assert simulated.time_answers == logins + 1  # once
         await hass.config_entries.async_unload(entry.entry_id)
 

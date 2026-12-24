@@ -24,6 +24,7 @@ from pytest_homeassistant_custom_component.common import async_fire_time_changed
 from custom_components.tuya_ble_lock import fingerprints, manage
 from custom_components.tuya_ble_lock.const import DOMAIN
 
+from .conftest import background_done
 from .test_keys_flow import PADLOCK
 from .test_padlock_setup import _pair, _until, no_settle, padlock  # noqa: F401 - fixtures
 from .test_simulated_lock import clock  # noqa: F401 - a fixture
@@ -93,7 +94,7 @@ async def test_a_fingerprint_added_from_the_page_is_named_counted_and_deleted(ha
 
     await hass.services.async_call("text", "set_value", {"entity_id": ids.name, "value": " Right thumb "}, blocking=True)
     await _press(hass, ids.add)
-    await hass.async_block_till_done(wait_background_tasks=True)
+    await background_done(hass)
 
     assert padlock.fingerprints == {60: 1}
     assert padlock.connects == connects + 1  # a fresh link after the wake
@@ -121,7 +122,7 @@ async def test_a_fingerprint_added_from_the_page_is_named_counted_and_deleted(ha
                                    blocking=True)
     assert hass.states.get(ids.choice).state == "Right thumb (60)"
     await _press(hass, ids.delete)
-    await hass.async_block_till_done(wait_background_tasks=True)
+    await background_done(hass)
     assert padlock.fingerprints == {}
     assert store.get_credentials_for_lock(MAC) == []
     assert shown[-1] == "Deleted Right thumb", shown
@@ -134,7 +135,7 @@ async def test_a_fingerprint_added_from_the_page_is_named_counted_and_deleted(ha
 async def test_an_add_with_no_name_is_named_for_its_member(hass, hass_storage, padlock):
     ids = await _paired(hass)
     await _press(hass, ids.add)
-    await hass.async_block_till_done(wait_background_tasks=True)
+    await background_done(hass)
     store = hass.data[DOMAIN]["credential_store"]
     [cred] = store.get_credentials_for_lock(MAC)
     assert cred.name == f"{store.get_member(1).name} Fingerprint"
@@ -175,7 +176,7 @@ async def test_a_second_press_while_one_runs_is_refused(hass, hass_storage, padl
         with pytest.raises(HomeAssistantError, match="busy"):
             await _press(hass, ids.delete)
         release.set()
-        await hass.async_block_till_done(wait_background_tasks=True)
+        await background_done(hass)
     assert hass.states.get(ids.sensor).state == "Added Member 1 Fingerprint as 62"
     assert hass.states.get(ids.sensor).attributes["busy"] is False
 
@@ -195,7 +196,7 @@ async def test_an_add_the_lock_gave_up_on_says_too_slow(hass, hass_storage, padl
           patch.object(manage, "enrolment_finished", lambda f: bool(f) and f.get("stage") == "COMPLETE")):
         await hass.services.async_call("text", "set_value", {"entity_id": ids.name, "value": "Thumb"}, blocking=True)
         await _press(hass, ids.add)
-        await hass.async_block_till_done(wait_background_tasks=True)
+        await background_done(hass)
     state = hass.states.get(ids.sensor)
     assert state.state == "Not added: too slow, 2 of 5 presses"
     assert "roughly 10 seconds" in state.attributes["last_result"]

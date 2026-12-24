@@ -25,7 +25,7 @@ from homeassistant.helpers import device_registry as dr
 from custom_components.tuya_ble_lock import ble_protocol, ble_session, manage
 from custom_components.tuya_ble_lock.const import CRED_FINGERPRINT, DOMAIN, STORAGE_KEY_DEVICES
 
-from .conftest import tuya_device
+from .conftest import background_done, tuya_device
 from .test_keys_flow import PADLOCK, padlock_advert
 from .test_padlock import LOG, SimulatedPadlock
 from .test_simulated_lock import SRAND, clock  # noqa: F401 - clock is a fixture
@@ -403,7 +403,7 @@ async def test_stored_events_are_answered_00_except_while_a_fingerprint_is_added
     # under 00 answers from a computer took every press as a wrong finger).
     assert (await _pair(hass))["type"] is FlowResultType.CREATE_ENTRY
     # The startup read logs in too, in the background; it answers 00 as it should, so let it finish first.
-    await hass.async_block_till_done(wait_background_tasks=True)
+    await background_done(hass)
     padlock.log = [LOG[1]]
     padlock.acks.clear()
     result = await _choose(hass, await _open_lock_menu(hass), "add_fingerprint")
