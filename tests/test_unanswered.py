@@ -33,7 +33,7 @@ from .test_simulated_lock import SimulatedLock, _setup, clock  # noqa: F401 - cl
 ROOT = Path(__file__).resolve().parent.parent
 NAME = LOCK_B["name"]
 MAC = LOCK_B["address"]
-HALF_A_DAY = 12 * 3600
+HOUR = 3600
 
 # What a press shows for each way a login fails.
 SAID = {
@@ -84,14 +84,18 @@ class Lab:
         self.simulated.__dict__.pop("_handle", None)
         self.simulated.ignores_device_info = self.simulated.garbles_device_info = 0
 
-    async def poll(self, later: float = HALF_A_DAY) -> None:
-        """Half a day on, Home Assistant's own 12-hour timer reads the lock. The pause after a failed login goes by
-        the real clock, which a test doesn't move, so it is ended by hand."""
+    async def wait(self, hours: float) -> None:
+        """Let this much time pass in one go, and Home Assistant's timers due in it fire. The pause after a failed
+        login goes by the real clock, which a test doesn't move, so it is ended by hand."""
         for clock in self._clocks:
-            clock.now += later
+            clock.now += hours * HOUR
         self.coordinator._last_connect_failure = NEVER_FAILED
-        async_fire_time_changed(self.hass, dt_util.utcnow() + timedelta(seconds=HALF_A_DAY + 2))
+        async_fire_time_changed(self.hass, dt_util.utcnow() + timedelta(hours=hours, seconds=2))
         await background_done(self.hass)
+
+    async def poll(self) -> None:
+        """Half a day on, Home Assistant's own 12-hour timer reads the lock."""
+        await self.wait(12)
 
     async def refresh(self) -> None:
         button = er.async_get(self.hass).async_get_entity_id("button", DOMAIN, f"{MAC}_refresh")
@@ -327,9 +331,12 @@ async def test_a_day_without_an_answer_puts_up_a_card_that_says_why(lab, wall, k
     last_answer = wall.now
     lab.fail(kind)
     await lab.poll()
-    assert lab.cards() == []  # half a day
-    await lab.poll(HALF_A_DAY - 30)  # a poll can come a little early
+    await lab.poll()
+    await lab.wait(0.9)
+    assert lab.cards() == []  # the second poll, a day after the last answer, has only just been tried
+    await lab.wait(1)
     [card] = lab.cards()
+    assert lab.coordinator.silence.failures == 2  # up when the day is over, not at the next failed login
     assert card.translation_key == f"silent_{kind}" and card.severity is ir.IssueSeverity.WARNING
     since = dt_util.as_local(dt_util.utc_from_timestamp(last_answer)).strftime("%Y-%m-%d %H:%M")
     assert card.translation_placeholders == {"name": NAME, "since": since}
@@ -347,7 +354,7 @@ async def test_a_day_without_an_answer_puts_up_a_card_that_says_why(lab, wall, k
 async def test_the_card_says_how_the_latest_login_failed(lab):
     lab.fail("no_link")
     for _ in range(3):
-        await lab.poll()
+        await lab.poll()  # a day and a half
     assert [c.translation_key for c in lab.cards()] == ["silent_no_link"]
     lab.fail("no_answer")
     await lab.poll()
@@ -366,11 +373,13 @@ async def test_a_restart_brings_the_card_back_and_doesnt_start_the_day_again(lab
     lab.fail("no_answer")
     await lab.poll()
     assert hass_storage[STORAGE_KEY_SILENT]["data"] == {MAC: {"since": last_answer, "how": "no_answer"}}
+    await lab.wait(6)
     lab.heard.return_value = None  # nothing has heard it yet when the integration loads, so nothing is read
     await lab.hass.config_entries.async_reload(lab.entry.entry_id)
-    lab.fail("no_answer")
-    await lab.poll()
+    assert lab.cards() == []
+    await lab.wait(7)
     [card] = lab.cards()  # a day since it last answered, not since the restart
+    assert lab.coordinator.silence.failures == 0  # with no login since the restart
     ir.async_ignore_issue(lab.hass, DOMAIN, card.issue_id, True)
 
     lab.heard.return_value = None
@@ -389,8 +398,21 @@ async def _silent_for_a_day(lab) -> ir.IssueEntry:
     lab.fail("no_answer")
     await lab.poll()
     await lab.poll()
+    await lab.wait(1)
     [card] = lab.cards()
     return card
+
+
+async def test_no_card_goes_up_while_the_integration_is_off(lab, wall):
+    lab.fail("no_answer")
+    await lab.poll()
+    await lab.hass.config_entries.async_unload(lab.entry.entry_id)
+    wall.now += 30 * HOUR
+    async_fire_time_changed(lab.hass, dt_util.utcnow() + timedelta(hours=30))
+    await lab.hass.async_block_till_done()
+    assert lab.cards() == []
+    lab.heard.return_value = None
+    await lab.hass.config_entries.async_setup(lab.entry.entry_id)
 
 
 async def test_a_card_gives_nothing_away_in_a_diagnostics_download(lab):

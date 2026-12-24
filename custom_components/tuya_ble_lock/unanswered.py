@@ -11,18 +11,20 @@ Settings > Repairs says which it was, and the next login that works takes the ca
 from __future__ import annotations
 
 import time
+from datetime import datetime
 from enum import IntEnum
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr, issue_registry as ir
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, STORAGE_KEY_SILENT, STORAGE_VERSION
 
-# A day without an answer, less an hour: the second 12-hour poll can come a moment short of 24 hours.
-SILENT_SECONDS = 23 * 3600
+# A day without an answer, and an hour more, because the second 12-hour poll is only just being tried by then.
+SILENT_SECONDS = 25 * 3600
 LEARN_MORE = "https://github.com/tech2urdoor/ha-orion-ble#when-a-lock-stops-answering"
 
 
@@ -106,6 +108,8 @@ class Silence:
         record = kept.get(mac)
         self.since: float | None = record.get("since")
         self.how: LoginFailure | None = next((f for f in LoginFailure if f.key == record.get("how")), None)
+        self._cancel_timer: CALLBACK_TYPE | None = None
+        entry.async_on_unload(self.async_stop)
 
     @callback
     def async_login_ended(self, failure: LoginFailure | None) -> None:
@@ -124,15 +128,24 @@ class Silence:
     @callback
     def async_clear(self) -> None:
         """It answers again, or it is being removed: no record, no card."""
+        self.async_stop()
         self.failures, self.since, self.how = 0, None, None
         self._kept.async_set(self._mac, None)
         if (device := self._device()) is not None:
             ir.async_delete_issue(self._hass, DOMAIN, _issue_id(device))
 
     @callback
-    def async_show(self) -> None:
-        """Put the card up if a day has passed without an answer. A restart takes it down, so setup calls this too."""
-        if self.since is None or self.how is None or time.time() - self.since < SILENT_SECONDS:
+    def async_show(self, _now: datetime | None = None) -> None:
+        """Put the card up if a day has passed without an answer, or wait until one has.
+
+        It waits on its own timer: the next login can be half a day off. A restart takes down the card and the timer,
+        so setup calls this too.
+        """
+        self.async_stop()
+        if self.since is None or self.how is None:
+            return
+        if (left := self.since + SILENT_SECONDS - time.time()) > 0:
+            self._cancel_timer = async_call_later(self._hass, left, self.async_show)
             return
         if (device := self._device()) is None:
             return
@@ -152,6 +165,13 @@ class Silence:
                 "since": dt_util.as_local(dt_util.utc_from_timestamp(self.since)).strftime("%Y-%m-%d %H:%M"),
             },
         )
+
+    @callback
+    def async_stop(self) -> None:
+        """Stop waiting for the day to pass."""
+        if self._cancel_timer is not None:
+            self._cancel_timer()
+            self._cancel_timer = None
 
     def _device(self) -> dr.DeviceEntry | None:
         return dr.async_get(self._hass).async_get_device_by_identifier((DOMAIN, self._mac), self._entry_id)
