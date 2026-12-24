@@ -10,6 +10,7 @@ import struct
 import time
 
 import pytest
+from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 
@@ -163,7 +164,8 @@ async def test_fingerprint_enrolment_in_a_chosen_member_slot(hass, clock):
     simulated = RecordingLock(LOCK_B)
     entry, entity_id, coordinator, patches = await _setup(hass, LOCK_B, simulated)
     events = []
-    hass.bus.async_listen(f"{DOMAIN}_enrollment", lambda e: events.append(e.data))
+    # A callback, so it runs in the loop: Home Assistant gives a plain function to its thread pool, out of order.
+    hass.bus.async_listen(f"{DOMAIN}_enrollment", callback(lambda e: events.append(e.data)))
     with patches[0], patches[1]:
         answer = await hass.services.async_call(
             DOMAIN, "add_fingerprint", {"device_id": LOCK_B["address"], "member_id": 3},

@@ -643,13 +643,27 @@ async def test_a_sleeping_padlock_is_paired_once_a_touch_wakes_it(hass, hass_sto
     assert padlock.connects == 0, "nothing may be sent to a padlock no proxy hears"
     assert not padlock.bound
 
-    proxies.awake = True  # the touch
-    await _until(lambda: padlock.connects > 0)
-    result = await hass.config_entries.flow.async_configure(flow_id)
-    if result["type"] is FlowResultType.SHOW_PROGRESS:
-        assert result["progress_action"] == "pairing"
+    # The pair is held until the screen has been read. Home Assistant moves the flow on by itself when a pair ends,
+    # and a read at that very moment finished the flow twice.
+    held, read = asyncio.Event(), asyncio.Event()
+    pair = manage.async_pair_padlock
+
+    async def pair_once_read(*args, **kwargs):
+        held.set()
+        await read.wait()
+        return await pair(*args, **kwargs)
+
+    with patch.object(manage, "async_pair_padlock", pair_once_read):
+        proxies.awake = True  # the touch
+        try:
+            await _until(held.is_set)
+            screen = await hass.config_entries.flow.async_configure(flow_id)
+        finally:
+            read.set()  # or a failure here would leave the pair waiting, and the test's teardown with it
         await hass.async_block_till_done()
-        result = await hass.config_entries.flow.async_configure(flow_id)
+    assert screen["type"] is FlowResultType.SHOW_PROGRESS, screen
+    assert screen["progress_action"] == "pairing"
+    result = await hass.config_entries.flow.async_configure(flow_id)
     assert result["type"] is FlowResultType.CREATE_ENTRY, result
     assert padlock.bound
     assert _store(hass_storage)["devices"][PADLOCK["address"]]["key_source"] == "local_pair"
