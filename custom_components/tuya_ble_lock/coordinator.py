@@ -72,6 +72,10 @@ def _redact(payload: bytes) -> str:
 # Every lock is read this often, whatever else reads it in between.
 POLL_INTERVAL = timedelta(hours=12)
 
+# When to try a lock again that asked to be read and didn't answer (0.4.22). Its flag staying up is no new request, so up
+# to 0.4.21 nothing tried before the next poll. Every try uses its battery, so there are three, and then only the poll.
+REQUEST_RETRIES = (timedelta(minutes=15), timedelta(hours=1), timedelta(hours=4))
+
 # Keep BLE connection alive for this long after last operation
 IDLE_DISCONNECT_SECONDS = 60
 
@@ -150,6 +154,8 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
         self._recheck_cancel = None
         # Reading a padlock when its advert asks for a connection (profile "read_on_request").
         self._asking: bool | None = None
+        # The logins that have failed since it last began to ask, or since it last answered.
+        self._failed_since_asked = 0
         self._request_read: asyncio.Task | None = None
         self._request_read_at: float | None = None
         self.request_reads = 0
@@ -182,8 +188,14 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
         if self._stopping:
             return  # cut off from this side
         self._last_connect_failure = NEVER_FAILED if failure is None else time.monotonic()
-        self.update_interval = POLL_INTERVAL
         self.silence.async_login_ended(failure)
+        self.update_interval = POLL_INTERVAL
+        if failure is None:
+            self._failed_since_asked = 0
+        elif self._asking:
+            if self._failed_since_asked < len(REQUEST_RETRIES):
+                self.update_interval = REQUEST_RETRIES[self._failed_since_asked]
+            self._failed_since_asked += 1
 
     def _why(self) -> str:
         """How the last login failed, for the screen, the log and the diagnostics."""
@@ -467,7 +479,10 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
             if nearest is not None:
                 asking = nearest
         before, self._asking = self._asking, asking
-        return asking and before is not True
+        if not asking or before is True:
+            return False
+        self._failed_since_asked = 0
+        return True
 
     def _nearest_says_asking(self) -> bool | None:
         """The request flag as the strongest proxy that heard the lock lately has it (None if none can say)."""

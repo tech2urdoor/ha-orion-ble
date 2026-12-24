@@ -32,7 +32,7 @@ class LoginFailure(IntEnum):
     """How far a login got before it failed. Least far first, so max() keeps the best of several attempts."""
 
     NOT_HEARD = 0  # no adapter or proxy that can connect hears the lock
-    NO_LINK = 1  # it is heard, and the connection never formed
+    NO_LINK = 1  # it is heard, and no connection was completed: none formed, or it dropped as it was being set up
     UNFINISHED = 2  # it connected, and the login broke off
     NO_ANSWER = 3  # it stayed connected and said nothing
     UNREADABLE = 4  # it answered, and nothing it sent could be decrypted

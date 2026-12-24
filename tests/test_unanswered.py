@@ -23,7 +23,9 @@ from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.tuya_ble_lock import async_remove_config_entry_device, diagnostics, unanswered
 from custom_components.tuya_ble_lock.const import DOMAIN, STORAGE_KEY_SILENT
-from custom_components.tuya_ble_lock.coordinator import NEVER_FAILED
+from custom_components.tuya_ble_lock.coordinator import (
+    CONNECT_COOLDOWN_SECONDS, NEVER_FAILED, POLL_INTERVAL, REQUEST_RETRIES,
+)
 
 from .conftest import LOCK_B, background_done
 from .test_diagnostics import spellings
@@ -85,11 +87,12 @@ class Lab:
         self.simulated.ignores_device_info = self.simulated.garbles_device_info = 0
 
     async def wait(self, hours: float) -> None:
-        """Let this much time pass in one go, and Home Assistant's timers due in it fire. The pause after a failed
-        login goes by the real clock, which a test doesn't move, so it is ended by hand."""
+        """Let this much time pass in one go, and Home Assistant's timers due in it fire. The pauses after a failed
+        login and between two reads on request go by the real clock, which a test doesn't move: they end by hand."""
         for clock in self._clocks:
             clock.now += hours * HOUR
         self.coordinator._last_connect_failure = NEVER_FAILED
+        self.coordinator._request_read_at = None
         async_fire_time_changed(self.hass, dt_util.utcnow() + timedelta(hours=hours, seconds=2))
         await background_done(self.hass)
 
@@ -311,6 +314,54 @@ async def test_a_request_missed_inside_the_rest_is_read_when_the_rest_is_over(la
     await background_done(lab.hass)
     assert lab.simulated.time_answers == logins + (1 if asking else 0)
     assert lab.coordinator.update_interval == timedelta(hours=12)
+
+
+async def test_a_padlock_that_asks_and_doesnt_answer_is_tried_at_15_minutes_1_hour_and_4_hours(lab):
+    lab.fail("no_answer")
+    lab.coordinator.async_on_advert(_advert(0x81))  # its flag stays up from here on, which is no new request
+    await background_done(lab.hass)
+    for tries, hours in enumerate([0.25, 1, 4, 12, 12], start=1):
+        assert lab.coordinator.silence.failures == tries
+        await lab.wait(hours - 0.02)
+        assert lab.coordinator.silence.failures == tries  # not yet
+        await lab.wait(hours)
+    assert lab.coordinator.silence.failures == 6
+
+
+async def test_each_request_gets_all_three_tries(lab):
+    # Out of range for two days, and nobody has opened it: only the polls have failed.
+    lab.fail("not_heard")
+    for _ in range(4):
+        await lab.poll()
+        assert lab.coordinator.update_interval == POLL_INTERVAL
+    lab.fail("no_answer")
+    for _ in range(2):
+        lab.coordinator.async_on_advert(_advert(0x81))  # back, and opened
+        await background_done(lab.hass)
+        assert lab.coordinator.update_interval == timedelta(minutes=15)
+        await lab.wait(0.25)
+        assert lab.coordinator.update_interval == timedelta(hours=1)
+        lab.coordinator.async_on_advert(_advert(0x80))
+
+
+async def test_an_answer_ends_the_tries(lab):
+    lab.fail("no_answer")
+    lab.coordinator.async_on_advert(_advert(0x81))
+    await background_done(lab.hass)
+    await lab.wait(0.25)
+    lab.answer()
+    await lab.wait(1)
+    assert lab.simulated.time_answers == 1 and lab.coordinator.last_update_success is True
+    assert lab.coordinator.update_interval == POLL_INTERVAL
+    lab.fail("no_answer")  # with its flag still up
+    await lab.poll()
+    assert lab.coordinator.update_interval == timedelta(minutes=15)
+
+
+def test_the_tries_fit_between_the_pause_and_the_poll():
+    # Any sooner is skipped by the pause after a failed login, and an interval of zero turns Home Assistant's timer off.
+    assert timedelta(seconds=CONNECT_COOLDOWN_SECONDS) < REQUEST_RETRIES[0]
+    assert list(REQUEST_RETRIES) == sorted(REQUEST_RETRIES) and REQUEST_RETRIES[-1] < POLL_INTERVAL
 
 
 async def test_a_miss_inside_the_rest_doesnt_make_a_failed_read_good(lab, clock):  # noqa: F811
