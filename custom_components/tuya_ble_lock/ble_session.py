@@ -54,6 +54,7 @@ from .const import (
     SEC_LOGIN_KEY_V2,
     SEC_SESSION_KEY_V2,
 )
+from .unanswered import LoginFailure
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -228,6 +229,9 @@ class TuyaBLELockSession:
         self._lock = asyncio.Lock()
         self._connect_lock = asyncio.Lock()
         self._dp_report_callback: Callable[[list[dict]], None] | None = None
+        # How the last login failed; None when it worked, or before the first.
+        self.login_failure: LoginFailure | None = None
+        self._login_callback: Callable[[LoginFailure | None], None] | None = None
         self._write_uuid: str = WRITE_UUID
         self._notify_uuid: str = NOTIFY_UUID
 
@@ -285,6 +289,10 @@ class TuyaBLELockSession:
     def set_dp_report_callback(self, callback: Callable[[list[dict]], None]) -> None:
         """Set a callback for unsolicited DP reports (push-based updates)."""
         self._dp_report_callback = callback
+
+    def set_login_callback(self, callback: Callable[[LoginFailure | None], None]) -> None:
+        """Set a callback for how each login ended: None when it worked, else how it failed."""
+        self._login_callback = callback
 
     # ---------- internal helpers ----------
     def _on_disconnect(self, client):
@@ -358,6 +366,8 @@ class TuyaBLELockSession:
         _LOGGER.debug("%s: GATT WRITE cmd=0x%04x sec=%d frags=%d", self._address, cmd, sec_flag, len(writes))
         for i, w in enumerate(writes):
             _LOGGER.debug("  frag[%d]: len=%d hex=%s", i, len(w), w.hex())
+            if self._client is None:
+                raise ConnectionError("disconnected from this side")
             await self._client.write_gatt_char(self._write_uuid, w, response=False)
             await asyncio.sleep(0.05)
 
@@ -576,22 +586,44 @@ class TuyaBLELockSession:
 
     async def async_connect_single_attempt(self) -> bool:
         """One-shot connect: single attempt, no retries. For startup battery fetch."""
-        async with self._connect_lock:
-            return await self._async_connect_inner(max_attempts=1)
+        return await self._async_login(max_attempts=1)
 
     async def async_connect(self) -> bool:
         """Connect to the lock using stored login_key (bound device reconnect).
 
         Retry logic mirrors the pairing flow — device may be asleep between ads.
+        """
+        return await self._async_login(max_attempts=3)
+
+    async def _async_login(self, max_attempts: int) -> bool:
+        """Log in unless already in, and pass on how it went.
+
         Uses _connect_lock to prevent concurrent connection attempts.
         """
         async with self._connect_lock:
-            return await self._async_connect_inner()
+            if self.is_connected:
+                return True
+            # Inside its rest after a login a lock can ignore the next one, so a miss there is no sign that it has
+            # stopped answering, and isn't passed on. Asked first: a login that breaks off has started a new rest.
+            resting = self.login_rest_left() > 0
+            error: Exception | None = None
+            try:
+                failure = await self._async_connect_inner(max_attempts)
+            except Exception as exc:  # noqa: BLE001 - raised again below
+                failure, error = LoginFailure.UNFINISHED, exc
+            self.login_failure = failure
+            if failure is not None:
+                # Up to 0.4.21 a lock that took the connection and said nothing was left connected, with nothing to
+                # drop it until the next login, up to 12 hours later.
+                await self.async_disconnect()
+            if self._login_callback is not None and (failure is None or not resting):
+                self._login_callback(failure)
+            if error is not None:
+                raise error
+            return failure is None
 
-    async def _async_connect_inner(self, max_attempts: int = 3) -> bool:
-        if self.is_connected:
-            return True
-
+    async def _async_connect_inner(self, max_attempts: int) -> LoginFailure | None:
+        """Connect and log in. None when it worked, else how far the best of its attempts got."""
         # Ask Home Assistant for the best connectable path right now, which
         # also covers a lock that wasn't advertising when the entry loaded.
         fresh = bluetooth.async_ble_device_from_address(
@@ -599,11 +631,12 @@ class TuyaBLELockSession:
         )
         if fresh is not None:
             self._ble_device = fresh
+        failure = LoginFailure.NO_LINK if fresh is not None else LoginFailure.NOT_HEARD
         if self._ble_device is None:
             _LOGGER.debug(
                 "%s is not in range of a connectable Bluetooth adapter", self._address
             )
-            return False
+            return failure
 
         mtu_data = self._login_device_info_body
         srand = None
@@ -627,6 +660,7 @@ class TuyaBLELockSession:
                     use_services_cache=True,
                     ble_device_callback=lambda: self._ble_device,
                 )
+                failure = max(failure, LoginFailure.UNFINISHED)  # connected, if nothing better follows
                 # Log discovered services on first successful connection
                 if self._client.services:
                     for svc in self._client.services:
@@ -714,6 +748,8 @@ class TuyaBLELockSession:
 
                 if not raw:
                     _LOGGER.debug("%s: no device info response on attempt %d", self._address, attempt + 1)
+                    if self._client is not None and self._client.is_connected:
+                        failure = max(failure, LoginFailure.NO_ANSWER)
                     await asyncio.sleep(2.0)
                     continue
 
@@ -724,6 +760,7 @@ class TuyaBLELockSession:
                 if not frames:
                     _LOGGER.debug("%s: could not decrypt device info response (attempt %d)",
                                   self._address, attempt + 1)
+                    failure = max(failure, LoginFailure.UNREADABLE)
                     await asyncio.sleep(2.0)
                     continue
                 # Dispatch any DP reports that arrived with device info
@@ -747,8 +784,7 @@ class TuyaBLELockSession:
         if not srand:
             _LOGGER.debug("No device info response from %s after %d reconnect attempt(s)",
                          self._address, max_attempts)
-            self.is_connected = False
-            return False
+            return failure
 
         self._derive_session(srand)
         self._last_login = time.monotonic()
@@ -801,7 +837,7 @@ class TuyaBLELockSession:
         # DP 46 (manual_lock) still requires volume=normal, but we no longer use it.
 
         _LOGGER.info("BLE session established with %s", self._address)
-        return True
+        return None
 
     async def _login_query(self) -> list[dict]:
         """The status query Smart Life sends between the pair answer and its time answer.

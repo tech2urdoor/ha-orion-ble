@@ -47,7 +47,13 @@ class TuyaBLELockEntity(CoordinatorEntity):
 
     @property
     def available(self) -> bool:
-        return super().available
+        """Always, also when the last read failed (0.4.22).
+
+        Home Assistant skips a press on an unavailable entity, and Refresh and Unlock are how a lock that missed a
+        read is tried again. The values are the lock's last known ones, and one that stays silent gets a card under
+        Repairs (unanswered.py).
+        """
+        return True
 
     async def _who(self) -> str:
         """The name of the person whose action this is, or "" when it isn't a person's (an automation)."""

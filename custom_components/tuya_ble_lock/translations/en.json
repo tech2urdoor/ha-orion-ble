@@ -164,5 +164,27 @@
         "name": "Refresh status"
       }
     }
+  },
+  "issues": {
+    "silent_not_heard": {
+      "title": "{name} has stopped answering",
+      "description": "Home Assistant hasn't been able to read {name} since {since}: no Bluetooth adapter or proxy that can connect hears it.\n\nCheck that the nearest adapter or proxy is running. Then charge the lock or change its batteries.\n\nTo try again now, touch its pad or keypad, then press **Refresh status** on its page. This card goes away the next time the lock answers."
+    },
+    "silent_no_link": {
+      "title": "{name} has stopped answering",
+      "description": "Home Assistant hasn't been able to read {name} since {since}: it is heard, but the Bluetooth connection doesn't form.\n\nClose any phone app that uses the lock, since the lock takes one connection at a time. Then charge it or change its batteries, or put a Bluetooth proxy nearer to it.\n\nTo try again now, touch its pad or keypad, then press **Refresh status** on its page. This card goes away the next time the lock answers."
+    },
+    "silent_unfinished": {
+      "title": "{name} has stopped answering",
+      "description": "Home Assistant hasn't been able to read {name} since {since}: it connects, but the login breaks off before it is done.\n\nCharge the lock or change its batteries, or put a Bluetooth proxy nearer to it.\n\nTo try again now, touch its pad or keypad, then press **Refresh status** on its page. This card goes away the next time the lock answers."
+    },
+    "silent_no_answer": {
+      "title": "{name} has stopped answering",
+      "description": "Home Assistant hasn't been able to read {name} since {since}: it connects, then says nothing.\n\nCharge the lock or change its batteries. If it still says nothing, the lock may have been reset or paired with another app, and then Home Assistant's keys no longer work on it. Pairing it again is the last resort, because that wipes its fingerprints.\n\nTo try again now, touch its pad or keypad, then press **Refresh status** on its page. This card goes away the next time the lock answers."
+    },
+    "silent_unreadable": {
+      "title": "{name} has stopped answering",
+      "description": "Home Assistant hasn't been able to read {name} since {since}: it answers, but the answer can't be decrypted.\n\nCharge the lock or change its batteries, or put a Bluetooth proxy nearer to it. If that changes nothing, the lock may have been reset or paired with another app, and then Home Assistant's keys no longer work on it. Pairing it again is the last resort, because that wipes its fingerprints.\n\nTo try again now, touch its pad or keypad, then press **Refresh status** on its page. This card goes away the next time the lock answers."
+    }
   }
 }

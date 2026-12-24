@@ -138,6 +138,7 @@ def _lock(hass: HomeAssistant, entry: ConfigEntry, coordinator: Any) -> dict[str
         kind = CRED_TYPES.get(cred.cred_type, f"type_{cred.cred_type}")
         counts[kind] = counts.get(kind, 0) + 1
     exception = coordinator.last_exception
+    silence = coordinator.silence
     return {
         "model": {
             "product_id": record.get("product_id"),
@@ -157,6 +158,9 @@ def _lock(hass: HomeAssistant, entry: ConfigEntry, coordinator: Any) -> dict[str
             "bound_flag": getattr(session, "bound_flag", None),
             "seconds_since_failed_login": None if failed == NEVER_FAILED else round(now_mono - failed, 1),
             "in_cooldown": failed != NEVER_FAILED and now_mono - failed < CONNECT_COOLDOWN_SECONDS,
+            "login_failure": silence.how.key if silence.how is not None else None,
+            "failed_logins_in_a_row": silence.failures,
+            "seconds_since_it_last_answered": _ago(silence.since, now_wall),
             "reads_on_request": coordinator.request_reads,
             "advert_asking": coordinator._asking,
             "waiting_to_be_heard": coordinator._read_when_heard,

@@ -1,6 +1,7 @@
 DOMAIN = "tuya_ble_lock"
 STORAGE_KEY = "tuya_ble_lock_credentials"
 STORAGE_KEY_DEVICES = "tuya_ble_lock_devices"
+STORAGE_KEY_SILENT = "tuya_ble_lock_silent"
 # Sent whenever the names kept for fingerprints change, so each device page follows (0.4.4).
 SIGNAL_FINGERPRINTS = "tuya_ble_lock_fingerprints"
 STORAGE_VERSION = 1

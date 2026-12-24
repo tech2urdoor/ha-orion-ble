@@ -113,6 +113,23 @@ Fingerprints added in another app before have no name here, so the device page c
 - **Last activity** shows who opened the lock and how, for example "Alex Right thumb (fingerprint 60)" or "Alex,
   from Home Assistant". Each opening also fires a `tuya_ble_lock_activity` event for automations.
 
+## When a lock stops answering
+
+Home Assistant logs in to each lock every 12 hours to read it, and in between when the lock asks to be read. Once
+every login has failed for about a day, a card under **Repairs**, at the top of **Settings**, says so and says how:
+
+| The card says | What to try |
+|---|---|
+| No Bluetooth adapter or proxy that can connect hears it | Check that the nearest adapter or proxy is running. Then charge the lock or change its batteries. |
+| It is heard, but the connection doesn't form | Close any phone app that uses the lock. Then a charge or new batteries, or a proxy nearer to it. |
+| It connects, but the login breaks off | A charge or new batteries, or a proxy nearer to it. |
+| It connects, then says nothing | A charge or new batteries. If that changes nothing, the lock may have been reset or paired with another app, and has to be paired again. |
+| It answers, but the answer can't be decrypted | The same, or a proxy nearer to it. |
+
+Pairing a lock again wipes its fingerprints, so leave that until last. **Refresh status** on the lock's page tries at
+once, and says on screen how the login failed. The card goes away the next time the lock answers. Until then the lock's
+page keeps showing what it last reported.
+
 ## Services
 
 `add_fingerprint`, `delete_credential` and `list_credentials` do what the screens do, for automations and scripts.
@@ -127,11 +144,11 @@ For one lock, open its device page and choose **Download diagnostics** from that
 nothing to a lock. They report only what Home Assistant already holds.
 
 For each lock the file holds the model and its profile, whether the lock's keys and check code are present, the
-connection and login state, when a proxy last heard it and how strongly, the lock's reported state and battery,
-the last read and its error, the last opening by method, and how many fingerprints, passwords and cards are
-recorded. Locks are numbered, not listed by address. It leaves out every key, id, uuid and check code, Bluetooth
-addresses, the names of locks, people, fingerprints and temporary passwords, who opened a lock, and the proxies'
-names. Those are also removed from inside error messages. Look through the file before you attach it.
+connection and login state, how its logins have failed and since when, when a proxy last heard it and how strongly, the
+lock's reported state and battery, the last read and its error, the last opening by method, and how many fingerprints,
+passwords and cards are recorded. Locks are numbered, not listed by address. It leaves out every key, id, uuid and check
+code, Bluetooth addresses, the names of locks, people, fingerprints and temporary passwords, who opened a lock, and the
+proxies' names. Those are also removed from inside error messages. Look through the file before you attach it.
 
 ## Privacy
 

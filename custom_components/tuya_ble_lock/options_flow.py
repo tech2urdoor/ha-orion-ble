@@ -389,6 +389,8 @@ class TuyaBLELockOptionsFlow(config_entries.OptionsFlow):
         name, mac = self._name, self._mac
         data = self.config_entry.runtime_data
         await data.device_store.async_remove_device(mac)
+        if (coordinator := data.coordinators.get(mac)) is not None:
+            coordinator.silence.async_clear()
         store = self.hass.data.get(DOMAIN, {}).get("credential_store")
         if store is not None:
             for c in store.get_credentials_for_lock(mac):

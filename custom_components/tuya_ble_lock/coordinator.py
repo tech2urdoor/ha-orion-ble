@@ -11,6 +11,7 @@ from collections import deque
 from datetime import timedelta
 from typing import Any
 
+from bleak.exc import BleakError
 from homeassistant.components import bluetooth
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant, callback
@@ -23,6 +24,7 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN
 from .tuya_source import request_flag
 from .device_profiles import parse_dp_value
+from .unanswered import LoginFailure, Silence, SilentLocks, describe
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -67,6 +69,9 @@ def _redact(payload: bytes) -> str:
         return "**" * len(payload)
     return payload[:4].hex() + "**" * 8 + payload[12:].hex()
 
+# Every lock is read this often, whatever else reads it in between.
+POLL_INTERVAL = timedelta(hours=12)
+
 # Keep BLE connection alive for this long after last operation
 IDLE_DISCONNECT_SECONDS = 60
 
@@ -85,6 +90,10 @@ UNLOCK_MATCH_BEFORE = 30.0
 UNLOCK_MATCH_AFTER = 180.0
 
 
+class LockResting(UpdateFailed):
+    """A background read that went unanswered inside the lock's rest after a login, which is no sign of trouble."""
+
+
 class TuyaBLELockCoordinator(DataUpdateCoordinator):
     def __init__(
         self,
@@ -96,12 +105,13 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
         ble_device,
         session,
         profile: dict,
+        silent: SilentLocks,
     ):
         super().__init__(
             hass,
             _LOGGER,
             name=f"Tuya BLE Lock {device_name}",
-            update_interval=timedelta(hours=12),
+            update_interval=POLL_INTERVAL,
         )
         self._entry = entry
         self._mac = mac
@@ -147,6 +157,8 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
         self._read_when_heard = False
         # True while a Refresh press runs: _async_update_data then waits out a lock's login rest.
         self._manual_refresh = False
+        # The next _async_update_data is the startup read, which makes one attempt.
+        self._startup_read = False
 
         # Listen for HA shutdown to cancel background tasks
         hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, self._on_ha_stop)
@@ -160,6 +172,22 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
 
         # Register push callback so DP reports update state in real-time
         self._session.set_dp_report_callback(self._process_dp_reports)
+        # How the logins go, whoever asked for them (0.4.22).
+        self.silence = Silence(hass, entry, mac, device_name, silent)
+        self._session.set_login_callback(self._login_ended)
+
+    @callback
+    def _login_ended(self, failure: LoginFailure | None) -> None:
+        """Start the pause after a failed login, or end it: a lock that answers needs none."""
+        if self._stopping:
+            return  # cut off from this side
+        self._last_connect_failure = NEVER_FAILED if failure is None else time.monotonic()
+        self.update_interval = POLL_INTERVAL
+        self.silence.async_login_ended(failure)
+
+    def _why(self) -> str:
+        """How the last login failed, for the screen, the log and the diagnostics."""
+        return describe(self._device_name, self._session.login_failure)
 
     @property
     def mac(self) -> str:
@@ -624,41 +652,37 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
             _LOGGER.debug("One-shot status: no proxy has heard %s yet; reading it when one does", self._mac)
             self._read_when_heard = True
             return
-        async with self._op_lock:
-            try:
-                if not await self._session.async_connect_single_attempt():
-                    _LOGGER.debug("One-shot status: lock not responding, skipping")
-                    return
-                asked = self._record_ack_enabled() and await self._send_record_ack()
-                await self._fetch_status(collect_timeout=6.0 if asked else 3.0)
-                self._reset_idle_timer()
-            except Exception as exc:
-                _LOGGER.debug("One-shot status failed: %s", exc)
-                await self._session.async_disconnect()
+        self._startup_read = True
+        await self.async_refresh()
 
     async def _async_update_data(self) -> dict[str, Any]:
-        """Connect to the lock and refresh all status DPs."""
+        """Connect to the lock and refresh all status DPs.
+
+        Raises UpdateFailed when the lock can't be read, so that Home Assistant knows (0.4.22). Up to 0.4.21 a
+        failure was logged at debug and passed off as a good read.
+        """
+        startup, self._startup_read = self._startup_read, False
         # A poll, a read after an unlock or on request is background; a Refresh press isn't.
         background = not self._manual_refresh
         # Skip if we recently failed — don't spam BLE on every 12h poll
         since_fail = time.monotonic() - self._last_connect_failure
-        if not self._session.is_connected and since_fail < CONNECT_COOLDOWN_SECONDS:
+        if not startup and not self._session.is_connected and since_fail < CONNECT_COOLDOWN_SECONDS:
             _LOGGER.debug(
                 "Poll: skipping %s, last connect failed %ds ago (cooldown %ds)",
                 self._mac, int(since_fail), CONNECT_COOLDOWN_SECONDS,
             )
-            return self.state
+            raise UpdateFailed(self._why())
         async with self._op_lock:
             try:
                 if self._idle_timer is not None:
                     self._idle_timer.cancel()
                     self._idle_timer = None
-                if self._session.is_connected:
+                if self._session.is_connected and not startup:
                     # The DL026HA reports its data points once, right after the pair
                     # message. A refresh on a session that is already up collects
                     # nothing (seen 2026-11-10), so log in afresh.
                     await self._session.async_disconnect()
-                await self._async_ensure_connected(background=background, patient=not background)
+                await self._async_ensure_connected(background=background, patient=not background, once=startup)
                 # Only a refresh asks for records, never a lock command: an answer the
                 # lock doesn't like must not get in the way of opening a door.
                 asked = self._record_ack_enabled() and await self._send_record_ack()
@@ -673,10 +697,17 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
                     except Exception as exc:
                         _LOGGER.debug("Status query failed for %s: %s", self._mac, exc)
                 self._reset_idle_timer()
-            except UpdateFailed:
-                _LOGGER.debug("Poll: BLE connect failed for %s, returning stale state", self._mac)
-            except Exception as exc:
-                _LOGGER.debug("Poll error for %s: %s", self._mac, exc)
+            except LockResting:
+                if self._asking:
+                    # It still has something to hand over, and its flag staying up is no new request, so up to 0.4.21
+                    # this waited for the 12-hour poll. Read it once its rest is over.
+                    self.update_interval = timedelta(seconds=self._session.login_rest_left() + 5)
+                if not self.last_update_success:
+                    raise
+                # Nothing is known to be wrong, so nothing else changes.
+            except Exception:
+                await self._session.async_disconnect()  # no idle timer is running to drop the link
+                raise
         return self.state
 
     async def async_manual_refresh(self) -> None:
@@ -686,16 +717,17 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
         and said nothing.
         """
         self._last_connect_failure = NEVER_FAILED
-        started = time.monotonic()
         self._manual_refresh = True
         try:
             await self.async_refresh()
         finally:
             self._manual_refresh = False
-        if self._last_connect_failure >= started:
-            raise HomeAssistantError(f"{self._device_name} didn't answer over Bluetooth")
+        if not self.last_update_success:
+            raise HomeAssistantError(self._why())
 
-    async def _async_ensure_connected(self, background: bool = False, patient: bool = False) -> None:
+    async def _async_ensure_connected(
+        self, background: bool = False, patient: bool = False, once: bool = False
+    ) -> None:
         """Log in if the link is down; UpdateFailed if the lock doesn't answer.
 
         0.4.9, for a lock whose profile sets login_rest. A DL101HA on firmware 2.1, 31 login attempts over
@@ -704,18 +736,22 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
         Inside that rest a background read makes one attempt, and a failure there doesn't start the 10-minute
         pause, so the reads booked after it still run. A press (patient) that isn't answered waits the
         rest out and tries once more, rather than failing while the lock still can't answer.
+        The startup read makes one attempt whether or not the lock is resting (once).
         """
         if self._session.is_connected:
             return
-        if background and self._session.login_rest_left() > 0:
-            if await self._session.async_connect_single_attempt():
+        resting = background and self._session.login_rest_left() > 0
+        if resting or once:
+            if await self._async_try_login(once=True):
                 return
+            if not resting:
+                raise UpdateFailed(self._why())
             _LOGGER.debug(
                 "%s didn't answer inside its rest after a login (%.0f s left); no pause",
                 self._mac, self._session.login_rest_left(),
             )
-            raise UpdateFailed("BLE connection to lock failed")
-        if await self._session.async_connect():
+            raise LockResting(self._why())
+        if await self._async_try_login():
             return
         if patient:
             left = self._session.login_rest_left()
@@ -725,10 +761,17 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
                     "Trying again in %.0f s", self._device_name, left,
                 )
                 await self._session.async_wait_out_login_rest()
-                if await self._session.async_connect():
+                if await self._async_try_login():
                     return
-        self._last_connect_failure = time.monotonic()
-        raise UpdateFailed("BLE connection to lock failed")
+        raise UpdateFailed(self._why())
+
+    async def _async_try_login(self, once: bool = False) -> bool:
+        """Log in; False if the lock didn't answer. One that answered and then broke off fails right away."""
+        try:
+            return await (self._session.async_connect_single_attempt() if once else self._session.async_connect())
+        except (BleakError, OSError) as exc:  # a timeout and a lost connection are OSErrors
+            _LOGGER.debug("Login to %s broke off: %s: %s", self._mac, type(exc).__name__, exc)
+            raise UpdateFailed(self._why()) from exc
 
     def _unlock_credentials(self) -> tuple[bytes, bytes]:
         """(4-byte prefix, 8-byte check code) for this lock's unlock command."""

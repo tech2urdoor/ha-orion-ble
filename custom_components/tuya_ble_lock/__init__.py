@@ -23,6 +23,7 @@ from .credential_store import CredentialStore
 from .device_store import DeviceStore
 from .device_profiles import async_load_profile
 from .models import TuyaBLELockData
+from .unanswered import SilentLocks, async_clear_all
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -117,6 +118,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Load stores
     device_store = DeviceStore(hass)
     await device_store.async_load()
+    silent = SilentLocks(hass)
+    await silent.async_load()
 
     if "credential_store" not in hass.data[DOMAIN]:
         cred_store = CredentialStore(hass)
@@ -187,9 +190,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
         coordinator = TuyaBLELockCoordinator(
             hass, entry, mac, device_name, dev_data,
-            ble_device, session, profile,
+            ble_device, session, profile, silent,
         )
         coordinators[mac] = coordinator
+        coordinator.silence.async_show()  # a restart took down the card of a lock that had stopped answering
 
         # One-shot status fetch in background
         entry.async_create_background_task(
@@ -237,6 +241,8 @@ async def async_remove_config_entry_device(
         if domain != DOMAIN or identifier == entry.entry_id:
             continue
         await data.device_store.async_remove_device(identifier)
+        if (coordinator := data.coordinators.get(identifier)) is not None:
+            coordinator.silence.async_clear()
         # Without this, a lock added again under the same address showed the old names
         # (a DL101HA's fingerprints 60 and 61 outlived its reset).
         store = hass.data.get(DOMAIN, {}).get("credential_store")
@@ -251,3 +257,5 @@ async def async_remove_config_entry_device(
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Removing the integration deletes every stored lock credential."""
     await DeviceStore(hass).async_remove()
+    await SilentLocks(hass).async_remove()
+    async_clear_all(hass)

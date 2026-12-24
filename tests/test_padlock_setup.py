@@ -23,7 +23,10 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import device_registry as dr
 
 from custom_components.tuya_ble_lock import ble_protocol, ble_session, manage
-from custom_components.tuya_ble_lock.const import CRED_FINGERPRINT, DOMAIN, STORAGE_KEY_DEVICES
+from custom_components.tuya_ble_lock.const import (
+    CRED_FINGERPRINT, DOMAIN, STORAGE_KEY_DEVICES, STORAGE_KEY_SILENT,
+)
+from custom_components.tuya_ble_lock.unanswered import LoginFailure
 
 from .conftest import background_done, tuya_device
 from .test_keys_flow import PADLOCK, padlock_advert
@@ -587,6 +590,27 @@ async def test_an_unbind_with_no_answer_counts_once_the_padlock_says_not_bound(h
     await hass.async_block_till_done()
     assert PADLOCK["address"] not in _store(hass_storage)["devices"]
     assert store.get_credentials_for_lock(PADLOCK["address"]) == []
+
+
+async def test_an_unbound_padlock_leaves_no_record_of_its_silence(hass, hass_storage, padlock):
+    # 0.4.22. A read that fails while the padlock is resetting starts a count of its silence, which would still be
+    # there when it is paired again.
+    assert (await _pair(hass))["type"] is FlowResultType.CREATE_ENTRY
+    coordinator = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.coordinators[PADLOCK["address"]]
+    padlock.answer_unbind = False
+    wait_unbound = manage.async_wait_unbound
+
+    async def read_fails_meanwhile(*args):
+        coordinator._login_ended(LoginFailure.NO_ANSWER)
+        await hass.async_block_till_done()
+        assert PADLOCK["address"] in hass_storage[STORAGE_KEY_SILENT]["data"]
+        return await wait_unbound(*args)
+
+    with patch.object(manage, "async_wait_unbound", read_fails_meanwhile):
+        result = await _unbind(hass)
+    assert "is unbound" in result["description_placeholders"]["message"]
+    await hass.async_block_till_done()
+    assert hass_storage[STORAGE_KEY_SILENT]["data"] == {}
 
 
 async def test_an_unbind_with_no_answer_while_still_bound_removes_nothing(hass, hass_storage, padlock):
