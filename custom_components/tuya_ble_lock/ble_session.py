@@ -305,14 +305,19 @@ class TuyaBLELockSession:
         self._notif_buf.append(bytes(data))
 
     async def _ask_device_info(self, body: bytes, wait: float) -> list[bytes]:
-        """Send the device-info request and return what comes back within wait seconds."""
+        """Send the device-info request and return what comes back within wait seconds.
+
+        The wait ends when the answer is whole. Up to 0.4.22 it ended 0.3 to 0.5 s after the first fragment, and an
+        answer cut short can't be decrypted. A DL101HA on firmware 2.8, 2026-12-25: its seven fragments came in two
+        bursts 0.31 s apart, and the last was 47 ms from being cut off.
+        """
         self._notif_buf.clear()
         await self._send_encrypted(CMD_DEVICE_INFO, body, self._sec_login)
         deadline = time.monotonic() + wait
-        while time.monotonic() < deadline:
+        while time.monotonic() < deadline and self._client is not None and self._client.is_connected:
             await asyncio.sleep(0.2)
-            if self._notif_buf:
-                await asyncio.sleep(0.3)
+            if ble_protocol.all_arrived(self._notif_buf):
+                await asyncio.sleep(0.3)  # for anything sent along with it
                 break
         raw = list(self._notif_buf)
         self._notif_buf.clear()
@@ -739,7 +744,7 @@ class TuyaBLELockSession:
                     # to form. The first pairing script asks a second time on the same link; so does this, once.
                     _LOGGER.debug(
                         "%s: %s device info answer on attempt %d; asking again on the same link",
-                        self._address, "an unreadable" if raw else "no", attempt + 1,
+                        self._address, "no readable" if raw else "no", attempt + 1,
                     )
                     self._partial = []
                     more = await self._ask_device_info(mtu_data, 4.0)
@@ -758,9 +763,14 @@ class TuyaBLELockSession:
                     self._address, len(raw), [len(r) for r in raw[:10]],
                 )
                 if not frames:
-                    _LOGGER.debug("%s: could not decrypt device info response (attempt %d)",
-                                  self._address, attempt + 1)
-                    failure = max(failure, LoginFailure.UNREADABLE)
+                    # Only an answer that came whole can be called unreadable. A part of one is a login that broke off.
+                    if ble_protocol.reassemble(ble_protocol.split_incomplete(raw)[0]):
+                        _LOGGER.debug("%s: could not decrypt device info response (attempt %d)",
+                                      self._address, attempt + 1)
+                        failure = max(failure, LoginFailure.UNREADABLE)
+                    else:
+                        _LOGGER.debug("%s: only part of a device info response came (attempt %d)",
+                                      self._address, attempt + 1)
                     await asyncio.sleep(2.0)
                     continue
                 # Dispatch any DP reports that arrived with device info

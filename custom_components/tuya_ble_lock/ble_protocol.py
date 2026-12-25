@@ -199,6 +199,12 @@ def split_incomplete(raw_notifications: list[bytes]) -> tuple[list[bytes], list[
     return done, waiting
 
 
+def all_arrived(raw_notifications: list[bytes]) -> bool:
+    """True once a message has come whole and none is still arriving. Fragments without their first one don't count."""
+    done, waiting = split_incomplete(raw_notifications)
+    return bool(reassemble(done)) and not waiting
+
+
 class SequenceCounter:
     def __init__(self):
         self._value = 0

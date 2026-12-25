@@ -147,6 +147,26 @@ async def test_a_failed_login_says_which_kind_it_was(lab, kind):
         assert lab.simulated.is_connected is False
 
 
+@pytest.mark.parametrize("drops", [True, False])
+async def test_part_of_an_answer_is_a_login_that_broke_off(lab, clock, drops):  # noqa: F811
+    # Up to 0.4.22 it was told as an answer that couldn't be decrypted, and the README's advice for that one ends with
+    # pairing the lock again, which wipes its fingerprints.
+    lab.simulated.cuts_answers = 99
+    real = lab.simulated._handle
+
+    def handle(frame):
+        real(frame)
+        lab.simulated.is_connected = not drops
+
+    lab.simulated._handle = handle
+    started = clock.now
+    with pytest.raises(HomeAssistantError) as caught:
+        await lab.refresh()
+    assert str(caught.value) == SAID["unfinished"]
+    if drops:
+        assert clock.now - started < 15  # nothing more is waited for once the link is gone
+
+
 async def test_the_best_of_three_attempts_is_the_one_told(lab):
     # The lock took a connection and said nothing on it. The next one dropped, and the third never formed.
     lab.fail("no_answer")

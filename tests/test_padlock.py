@@ -48,7 +48,7 @@ class SimulatedPadlock(SimulatedLock):
         self, lock: dict, log=(), honours_acks: bool = True,
         clock=None, replay_after: float = 0.0, ignores_unlocks: int = 0,
         ignores_device_info: int = 0, garbles_device_info: int = 0,
-        rests_after_login: float = 0.0,
+        rests_after_login: float = 0.0, answer_pause: float = 0.0, cuts_answers: int = 0,
     ) -> None:
         super().__init__(lock)
         # A DL101HA on firmware 2.1, 2026-11-20: linked and asked, it said nothing (twice), or its answer
@@ -56,6 +56,11 @@ class SimulatedPadlock(SimulatedLock):
         # unanswered, or garbled.
         self.ignores_device_info = ignores_device_info
         self.garbles_device_info = garbles_device_info
+        # A DL101HA on firmware 2.8, 2026-12-25: three fragments of its device-info answer, then the other four
+        # 0.31 s later. Here, the rest comes answer_pause seconds after the first three (needs a clock and _ticking),
+        # and of the first cuts_answers answers it never comes.
+        self.answer_pause = answer_pause
+        self.cuts_answers = cuts_answers
         # A DL101HA on firmware 2.1, over an hour on 2026-11-20: inside about five minutes of its last login
         # it ignored 18 of 20 new ones. Here, every device-info request this soon after the last answered
         # one goes unanswered (by the fake clock).
@@ -108,8 +113,14 @@ class SimulatedPadlock(SimulatedLock):
         sn = self.seq.next()
         raw = ble_protocol.TuyaBleFrame(sn=sn, ack_sn=ack_sn, code=code, data=data).to_bytes()
         encrypted = ble_protocol.encrypt_frame(self.keys[sec_flag], sec_flag, raw)
-        for part in ble_protocol.fragment(encrypted, mtu=20, protocol_version=3):
+        parts = ble_protocol.fragment(encrypted, mtu=20, protocol_version=3)
+        rest = parts[3:] if code == 0x0000 and (self.answer_pause or self.cuts_answers) else []
+        for part in parts[:len(parts) - len(rest)]:
             self.notify(None, part)
+        if rest and self.cuts_answers:
+            self.cuts_answers -= 1
+        elif rest:
+            self.later.append((self._now() + self.answer_pause, lambda: [self.notify(None, part) for part in rest]))
         return sn
 
     def _report(self, dp_id: int, dp_type: int, value: bytes) -> None:
@@ -375,7 +386,7 @@ async def test_a_padlock_that_never_opens_fails_the_press_after_two_tries(hass, 
     assert "reported no unlock after a second command" in caplog.text
 
 
-@pytest.mark.parametrize("fault", ["ignores_device_info", "garbles_device_info"])
+@pytest.mark.parametrize("fault", ["ignores_device_info", "garbles_device_info", "cuts_answers"])
 async def test_a_padlock_that_misses_the_login_is_asked_again_on_the_same_link(
     hass, padlock_b, clock, caplog, fault
 ):
@@ -392,6 +403,32 @@ async def test_a_padlock_that_misses_the_login_is_asked_again_on_the_same_link(
     assert simulated.device_info_bodies == [b"", b""]
     assert simulated.unlocked and state == "on"
     assert "device info answer on attempt 1; asking again on the same link" in caplog.text
+
+
+@pytest.mark.parametrize("pause", [0.31, 0.6, 3.0])
+async def test_a_login_answer_that_comes_in_bursts_is_read_whole(hass, padlock_b, clock, pause):
+    # Up to 0.4.22 a login listened for 0.3 to 0.5 s after the first fragment. An answer slower than that couldn't be
+    # decrypted, on any of six requests over three links, and an unlock failed with it.
+    simulated = SimulatedPadlock(LOCK_B, clock=clock, answer_pause=pause)
+    entry, _, _, patches = await _setup(hass, LOCK_B, simulated)
+    _ticking(clock, simulated)
+    with patches[0], patches[1]:
+        await _unlock(hass)
+        state = _shown(hass)
+        await hass.config_entries.async_unload(entry.entry_id)
+    assert simulated.device_info_bodies == [b""]  # asked once
+    assert simulated.unlocked and state == "on"
+
+
+def test_an_answer_has_arrived_when_every_fragment_of_it_has():
+    parts = ble_protocol.fragment(bytes(113), mtu=20, protocol_version=3)
+    assert len(parts) == 7  # as a DL101HA's device-info answer
+    assert not any(ble_protocol.all_arrived(parts[:n]) for n in range(7))
+    assert ble_protocol.all_arrived(parts)
+    assert not ble_protocol.all_arrived(parts + parts[:2])  # another one has begun
+    # What is left of an earlier answer, after its beginning was thrown away, is no answer to the next request.
+    assert not ble_protocol.all_arrived(parts[3:])
+    assert ble_protocol.all_arrived(parts[3:] + parts)
 
 
 async def test_refresh_tries_inside_the_pause_and_fails_on_screen_when_unanswered(hass, padlock_b, clock):
