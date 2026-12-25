@@ -98,6 +98,18 @@ class LockResting(UpdateFailed):
     """A background read that went unanswered inside the lock's rest after a login, which is no sign of trouble."""
 
 
+class OutOfTime(Exception):
+    """An unlock's time limit was reached before its command could be sent. Never leaves this module."""
+
+
+# What a press that opened nothing says, by how many unlock commands it got to send.
+NOT_OPENED = (
+    "{name} wasn't unlocked: the time limit was up before the command could be sent",
+    "{name} didn't report opening after one unlock command, and the time limit is up",
+    "{name} didn't report opening after two unlock commands",
+)
+
+
 class TuyaBLELockCoordinator(DataUpdateCoordinator):
     def __init__(
         self,
@@ -741,7 +753,7 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
             raise HomeAssistantError(self._why())
 
     async def _async_ensure_connected(
-        self, background: bool = False, patient: bool = False, once: bool = False
+        self, background: bool = False, patient: bool = False, once: bool = False, give_up_at: float | None = None
     ) -> None:
         """Log in if the link is down; UpdateFailed if the lock doesn't answer.
 
@@ -752,9 +764,11 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
         pause, so the reads booked after it still run. A press (patient) that isn't answered waits the
         rest out and tries once more, rather than failing while the lock still can't answer.
         The startup read makes one attempt whether or not the lock is resting (once).
+        A press with a time limit (give_up_at) starts no login after it, and doesn't wait for a rest that outlasts it.
         """
         if self._session.is_connected:
             return
+        self._check_time_left(give_up_at)
         resting = background and self._session.login_rest_left() > 0
         if resting or once:
             if await self._async_try_login(once=True):
@@ -766,24 +780,27 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
                 self._mac, self._session.login_rest_left(),
             )
             raise LockResting(self._why())
-        if await self._async_try_login():
+        if await self._async_try_login(give_up_at=give_up_at):
             return
         if patient:
             left = self._session.login_rest_left()
-            if left > 0:
+            if left > 0 and (give_up_at is None or time.monotonic() + left < give_up_at):
                 _LOGGER.info(
                     "%s didn't answer; it can ignore a login for a while after its last one. "
                     "Trying again in %.0f s", self._device_name, left,
                 )
                 await self._session.async_wait_out_login_rest()
-                if await self._async_try_login():
+                self._check_time_left(give_up_at)
+                if await self._async_try_login(give_up_at=give_up_at):
                     return
         raise UpdateFailed(self._why())
 
-    async def _async_try_login(self, once: bool = False) -> bool:
+    async def _async_try_login(self, once: bool = False, give_up_at: float | None = None) -> bool:
         """Log in; False if the lock didn't answer. One that answered and then broke off fails right away."""
         try:
-            return await (self._session.async_connect_single_attempt() if once else self._session.async_connect())
+            return await (
+                self._session.async_connect_single_attempt() if once else self._session.async_connect(give_up_at)
+            )
         except (BleakError, OSError) as exc:  # a timeout and a lost connection are OSErrors
             _LOGGER.debug("Login to %s broke off: %s: %s", self._mac, type(exc).__name__, exc)
             raise UpdateFailed(self._why()) from exc
@@ -857,10 +874,13 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
             self.async_set_updated_data(self.state)
             self._reset_idle_timer()
 
-    async def async_unlock(self) -> None:
+    async def async_unlock(self, within: float | None = None) -> None:
+        """Unlock. With within, no unlock command is sent more than that many seconds after this call (0.4.23)."""
         if self._bool_unlock():
-            await self._async_bool_unlock()
+            await self._async_bool_unlock(within)
             return
+        if within is not None:
+            raise HomeAssistantError(f"{self._device_name} can't be unlocked with a time limit")
         async with self._op_lock:
             await self._async_ensure_connected()
             if self._held_open():
@@ -904,63 +924,87 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
             return None
         return frozenset(int(d) for d in dps), float(lock_cfg.get("resend_after", 15.0))
 
-    async def _async_connect_and_settle(self) -> None:
+    @staticmethod
+    def _check_time_left(give_up_at: float | None) -> None:
+        if give_up_at is not None and time.monotonic() >= give_up_at:
+            raise OutOfTime
+
+    async def _async_connect_and_settle(self, give_up_at: float | None = None) -> None:
         """Log in if need be, then let the lock finish what it sends after a login (profile settle_seconds)."""
         fresh = not self._session.is_connected
-        await self._async_ensure_connected(patient=True)
+        await self._async_ensure_connected(patient=True, give_up_at=give_up_at)
         settle = float(self._profile.get("entities", {}).get("lock", {}).get("settle_seconds", 0))
         if fresh and settle:
             await self._session.async_settle(settle, SETTLE_LONGEST_SECONDS)
 
-    async def _async_send_bool_unlock(self, unlock_dp: int) -> None:
+    async def _async_send_bool_unlock(self, unlock_dp: int, give_up_at: float | None = None) -> None:
+        self._check_time_left(give_up_at)
         _LOGGER.debug("Sending unlock command (DP %d Boolean true)", unlock_dp)
         try:
             await self._session.async_send_dp_fire_and_forget(unlock_dp, 1, b"\x01")
         except Exception as exc:
             _LOGGER.warning("Unlock command failed, reconnecting: %s", exc)
             self._session.is_connected = False
-            await self._async_connect_and_settle()
+            await self._async_connect_and_settle(give_up_at)
+            self._check_time_left(give_up_at)
             await self._session.async_send_dp_fire_and_forget(unlock_dp, 1, b"\x01")
 
-    async def _async_bool_unlock(self) -> None:
+    async def _async_bool_unlock(self, within: float | None = None) -> None:
         """Write true to the unlock data point. No check code: the session login is the proof.
 
         0.4.7, from a DL101HA: an unlock sent the moment the login ended was lost once (logged in, no
         report, the padlock stayed shut) and waited 10.6 s the next time,
         while the padlock replayed a stored event. So the unlock now waits for the padlock to go quiet,
         and if it reports no unlock in time it is sent once more, then the press fails on screen.
+
+        0.4.23: a press can still send its command minutes later, because it waits out the lock's rest after a
+        login. With a time limit (within, in seconds) neither command goes out after it, however late the login.
         """
+        give_up_at = None if within is None else time.monotonic() + within  # waiting for _op_lock counts too
         unlock_dp = self._get_unlock_dp()
         confirm = self._unlock_confirmation()
         opened: bool | None = None
+        commands, late = 0, False
         async with self._op_lock:
-            await self._async_connect_and_settle()
-            await self._async_send_bool_unlock(unlock_dp)
-            if confirm is None:
-                await self._fetch_status(collect_timeout=self._confirm_seconds())
-            else:
-                dps, wait = confirm
+            try:
+                await self._async_connect_and_settle(give_up_at)
+                await self._async_send_bool_unlock(unlock_dp, give_up_at)
+                commands = 1
+                if confirm is None:
+                    await self._fetch_status(collect_timeout=self._confirm_seconds())
+                else:
+                    dps, wait = confirm
 
-                def reports_unlock(dp: dict) -> bool:
-                    # 47 (the motor) reads 01; 6 is echoed as 01 and a member byte.
-                    return dp["id"] in dps and dp["raw"][:1] == b"\x01"
+                    def reports_unlock(dp: dict) -> bool:
+                        # 47 (the motor) reads 01; 6 is echoed as 01 and a member byte.
+                        return dp["id"] in dps and dp["raw"][:1] == b"\x01"
 
-                opened = await self._session.async_wait_for_report(reports_unlock, wait)
-                if not opened:
-                    _LOGGER.warning(
-                        "%s reported no unlock %.0f s after the command; sending it again",
-                        self._device_name, wait,
-                    )
-                    await self._async_connect_and_settle()
-                    await self._async_send_bool_unlock(unlock_dp)
                     opened = await self._session.async_wait_for_report(reports_unlock, wait)
                     if not opened:
-                        _LOGGER.warning("%s reported no unlock after a second command", self._device_name)
-            self.async_set_updated_data(self.state)
-            self._reset_idle_timer()
-        self._schedule_recheck()
-        if opened is False:
-            raise HomeAssistantError(f"{self._device_name} didn't report opening after two unlock commands")
+                        self._check_time_left(give_up_at)
+                        _LOGGER.warning(
+                            "%s reported no unlock %.0f s after the command; sending it again",
+                            self._device_name, wait,
+                        )
+                        await self._async_connect_and_settle(give_up_at)
+                        await self._async_send_bool_unlock(unlock_dp, give_up_at)
+                        commands = 2
+                        opened = await self._session.async_wait_for_report(reports_unlock, wait)
+                        if not opened:
+                            _LOGGER.warning("%s reported no unlock after a second command", self._device_name)
+            except OutOfTime:
+                late = True
+            if late and not self._session.is_connected:
+                # No login to pass on as a good read. A link whose command broke off is still open, though, and no
+                # idle timer is running to drop it.
+                await self._session.async_disconnect()
+            else:
+                self.async_set_updated_data(self.state)
+                self._reset_idle_timer()
+        if commands:
+            self._schedule_recheck()
+        if late or opened is False:
+            raise HomeAssistantError(NOT_OPENED[commands].format(name=self._device_name))
 
     async def async_set_double_lock(self, enabled: bool) -> None:
         dl_cfg = self._profile.get("entities", {}).get("double_lock_switch")

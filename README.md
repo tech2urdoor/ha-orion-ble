@@ -104,6 +104,9 @@ Fingerprints added in another app before have no name here, so the device page c
 - **One connection at a time.** A phone app connected to the lock keeps Home Assistant out.
 - **A sleeping padlock needs a touch.** A DL101HA asleep doesn't answer. Anything you start from the screens waits
   up to two minutes for one touch on its pad.
+- **A padlock can open minutes after you press Unlock.** A DL101HA may ignore a login for about five minutes after its
+  last one. A press that isn't answered waits that out and tries again. If a late opening is no good to you, use the
+  action `unlock_within`, [below](#services).
 - **On a DL026HA, Lock means passage mode off.** These locks open on any unlock-channel message, whatever it asks
   for, so the integration never sends one to lock. Turning passage mode off locks the bolt.
 - **Unlock on a door held open in passage mode sends nothing.** On a DL026HA any unlock message ends passage mode
@@ -133,6 +136,26 @@ once, and says on screen how the login failed. The card goes away the next time 
 page keeps showing what it last reported.
 
 ## Services
+
+`unlock_within` is a padlock's Unlock with a time limit: once the time is up, no unlock command is sent. A login under
+way at that moment is finished first, so the action can fail a little later than the limit. So far it has run only on a
+simulated padlock. To give several presses one limit between them, give each what is left of it:
+
+```yaml
+sequence:
+  - variables:
+      started: "{{ as_timestamp(now()) }}"
+  - repeat:
+      sequence:
+        - action: tuya_ble_lock.unlock_within
+          target:
+            entity_id: button.my_padlock_unlock
+          data:
+            seconds: "{{ 120 - (as_timestamp(now()) - started) }}"
+          continue_on_error: true
+        - delay: 10
+      until: "{{ repeat.index >= 3 or as_timestamp(now()) - started > 115 }}"
+```
 
 `add_fingerprint`, `delete_credential` and `list_credentials` do what the screens do, for automations and scripts.
 `add_pin`, `add_card` and `create_temp_password` exist but have not been tested on either model. `probe_login` and

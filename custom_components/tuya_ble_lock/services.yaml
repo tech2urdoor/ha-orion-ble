@@ -1,3 +1,26 @@
+unlock_within:
+  name: Unlock within a time limit
+  description: >
+    Unlock a padlock, or give up when the time is over: no unlock command is sent after that. A plain press on
+    Unlock can open the padlock minutes later. It may ignore a login for a while after its last one, and the
+    press then waits and tries again.
+  target:
+    entity:
+      integration: tuya_ble_lock
+      domain: button
+  fields:
+    seconds:
+      name: Time limit
+      description: How long it may try, counted from this call.
+      required: true
+      example: 120
+      selector:
+        number:
+          min: 1
+          max: 900
+          unit_of_measurement: s
+          mode: box
+
 add_pin:
   name: Add PIN code
   description: >

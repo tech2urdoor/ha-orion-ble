@@ -593,14 +593,16 @@ class TuyaBLELockSession:
         """One-shot connect: single attempt, no retries. For startup battery fetch."""
         return await self._async_login(max_attempts=1)
 
-    async def async_connect(self) -> bool:
+    async def async_connect(self, give_up_at: float | None = None) -> bool:
         """Connect to the lock using stored login_key (bound device reconnect).
 
         Retry logic mirrors the pairing flow — device may be asleep between ads.
+        No second or third attempt starts after give_up_at (time.monotonic()). One under way is never cut
+        short: a connection cancelled halfway can stay open on the proxy, with the lock awake.
         """
-        return await self._async_login(max_attempts=3)
+        return await self._async_login(max_attempts=3, give_up_at=give_up_at)
 
-    async def _async_login(self, max_attempts: int) -> bool:
+    async def _async_login(self, max_attempts: int, give_up_at: float | None = None) -> bool:
         """Log in unless already in, and pass on how it went.
 
         Uses _connect_lock to prevent concurrent connection attempts.
@@ -613,7 +615,7 @@ class TuyaBLELockSession:
             resting = self.login_rest_left() > 0
             error: Exception | None = None
             try:
-                failure = await self._async_connect_inner(max_attempts)
+                failure = await self._async_connect_inner(max_attempts, give_up_at)
             except Exception as exc:  # noqa: BLE001 - raised again below
                 failure, error = LoginFailure.UNFINISHED, exc
             self.login_failure = failure
@@ -627,7 +629,7 @@ class TuyaBLELockSession:
                 raise error
             return failure is None
 
-    async def _async_connect_inner(self, max_attempts: int) -> LoginFailure | None:
+    async def _async_connect_inner(self, max_attempts: int, give_up_at: float | None = None) -> LoginFailure | None:
         """Connect and log in. None when it worked, else how far the best of its attempts got."""
         # Ask Home Assistant for the best connectable path right now, which
         # also covers a lock that wasn't advertising when the entry loaded.
@@ -647,6 +649,9 @@ class TuyaBLELockSession:
         srand = None
 
         for attempt in range(max_attempts):
+            if attempt and give_up_at is not None and time.monotonic() >= give_up_at:
+                _LOGGER.debug("Out of time for %s after %d attempt(s)", self._address, attempt)
+                break
             try:
                 await self.async_disconnect()
                 # BLE device is kept fresh by bluetooth callback in __init__.py
