@@ -1,6 +1,7 @@
 # Notes for the maintainer's own working copy, not part of the project
 HANDOFF.md
 CLAUDE.md
+AGENTS.md
 private/
 
 __pycache__/
