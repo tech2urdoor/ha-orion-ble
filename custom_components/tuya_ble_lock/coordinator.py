@@ -9,7 +9,7 @@ import struct
 import time
 from collections import deque
 from datetime import timedelta
-from typing import Any
+from typing import Any, Callable
 
 from bleak.exc import BleakError
 from homeassistant.components import bluetooth
@@ -24,6 +24,7 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN
 from .tuya_source import request_flag
 from .device_profiles import parse_dp_value
+from .manage import says_paired
 from .unanswered import LoginFailure, Silence, SilentLocks, describe
 
 _LOGGER = logging.getLogger(__name__)
@@ -171,6 +172,10 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
         self._request_read: asyncio.Task | None = None
         self._request_read_at: float | None = None
         self.request_reads = 0
+        # Whether the lock's advert last said it is paired (0.4.24). None until one can say.
+        self.says_paired: bool | None = None
+        # Copies of its advert from before this count for nothing: a lock just paired here was heard unpaired till then.
+        self._loaded_at = bluetooth.MONOTONIC_TIME()
         # The startup read, held until a proxy that can connect hears the lock.
         self._read_when_heard = False
         # True while a Refresh press runs: _async_update_data then waits out a lock's login rest.
@@ -200,6 +205,11 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
         if self._stopping:
             return  # cut off from this side
         self._last_connect_failure = NEVER_FAILED if failure is None else time.monotonic()
+        if failure is None:
+            self.says_paired = True  # it took this lock's keys, whatever an old copy of its advert says
+        else:
+            # Home Assistant skips repeats of an advert, so one that hasn't changed since loading was never passed on.
+            self._note_pairing()
         self.silence.async_login_ended(failure)
         self.update_interval = POLL_INTERVAL
         if failure is None:
@@ -211,7 +221,7 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
 
     def _why(self) -> str:
         """How the last login failed, for the screen, the log and the diagnostics."""
-        return describe(self._device_name, self._session.login_failure)
+        return describe(self._device_name, self._session.login_failure, self.silence.unpaired)
 
     @property
     def mac(self) -> str:
@@ -468,6 +478,7 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
     @callback
     def async_on_advert(self, service_info: Any) -> None:
         """An advert Home Assistant passed on for this lock (it skips repeats of the same content)."""
+        self._note_pairing(service_info)
         if self._read_when_heard and not self._stopping:
             # The startup read found no proxy able to connect; one has heard the lock now.
             self._read_when_heard = False
@@ -479,6 +490,22 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
         if self._note_request(service_info):
             self._read_on_request()
 
+    @callback
+    def _note_pairing(self, service_info: Any = None) -> None:
+        """Take from an advert, or from what the proxies hold, whether the lock still says it is paired."""
+        def read(advert: Any) -> bool | None:
+            return says_paired(advert, self._device_data)
+
+        paired = None if service_info is None else read(service_info)
+        if service_info is not None and paired is None:
+            return
+        if service_info is None or paired is not self.says_paired:
+            nearest = self._nearest_says(read, self._loaded_at)
+            paired = paired if nearest is None else nearest
+        if paired is not None:
+            self.says_paired = paired
+            self.silence.async_paired(paired)
+
     def _note_request(self, service_info: Any) -> bool:
         """Take the request flag from an advert; True when it has just gone up (or is up when first seen)."""
         if not self._profile.get("read_on_request"):
@@ -487,7 +514,7 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
         if asking is None:
             return False  # a padlock seen by a passive scanner: its flag is in the scan response, never asked for
         if asking and self._asking is not True:
-            nearest = self._nearest_says_asking()
+            nearest = self._nearest_says(request_flag)
             if nearest is not None:
                 asking = nearest
         before, self._asking = self._asking, asking
@@ -496,8 +523,8 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
         self._failed_since_asked = 0
         return True
 
-    def _nearest_says_asking(self) -> bool | None:
-        """The request flag as the strongest proxy that heard the lock lately has it (None if none can say)."""
+    def _nearest_says(self, read: Callable[[Any], bool | None], after: float = float("-inf")) -> bool | None:
+        """A flag as the strongest proxy that heard the lock lately, and since `after`, has it (None if none can say)."""
         try:
             devices = bluetooth.async_scanner_devices_by_address(self.hass, self._mac, connectable=False)
         except Exception:  # noqa: BLE001 - Bluetooth not set up: go by the advert alone
@@ -505,11 +532,11 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
         now = bluetooth.MONOTONIC_TIME()
         best: tuple[int, int] | None = None
         for device in devices:
-            flag = request_flag(device.advertisement)
+            flag = read(device.advertisement)
             if flag is None:
                 continue
             heard = (getattr(device.scanner, "discovered_device_timestamps", None) or {}).get(self._mac)
-            if heard is not None and now - heard > NEAREST_FRESH_SECONDS:
+            if heard is not None and (now - heard > NEAREST_FRESH_SECONDS or heard < after):
                 continue
             rssi = getattr(device.advertisement, "rssi", None)
             if rssi is None:

@@ -1,4 +1,5 @@
-"""A lock that stops answering: how its logins fail, and a card under Repairs after a day of it (0.4.22).
+"""A lock that stops answering: how its logins fail, and a card under Repairs after a day of it (0.4.22), or at once
+when the lock itself says it has lost its pairing (0.4.24).
 
 Up to 0.4.21 every failed login gave the same message, and a failed read was passed off as a good one. A DL101HA
 that asked to be read and finished no login looked healthy for weeks: nothing above debug in the log, every entity
@@ -6,6 +7,9 @@ available, and "last_read_worked: true" in the diagnostics.
 
 A login now ends as worked or as one of LoginFailure. When a lock's logins have all failed for a day, a card under
 Settings > Repairs says which it was, and the next login that works takes the card away.
+
+A lock that has lost its pairing can't answer, and new batteries don't help it. That card needs two things that agree:
+the lock's advert says it isn't paired, and a login has failed. An advert alone can be a far proxy's old copy.
 """
 
 from __future__ import annotations
@@ -25,7 +29,10 @@ from .const import DOMAIN, STORAGE_KEY_SILENT, STORAGE_VERSION
 
 # A day without an answer, and an hour more, because the second 12-hour poll is only just being tried by then.
 SILENT_SECONDS = 25 * 3600
-LEARN_MORE = "https://github.com/tech2urdoor/ha-orion-ble#when-a-lock-stops-answering"
+LEARN_MORE = {
+    "silent": "https://github.com/tech2urdoor/ha-orion-ble#when-a-lock-stops-answering",
+    "unpaired": "https://github.com/tech2urdoor/ha-orion-ble#when-a-lock-loses-its-pairing",
+}
 
 
 class LoginFailure(IntEnum):
@@ -52,9 +59,12 @@ _LINES = {
 }
 
 
-def describe(name: str, failure: LoginFailure | None) -> str:
+_UNPAIRED = "{name} has lost its pairing, so it doesn't answer Home Assistant: see Settings > Repairs"
+
+
+def describe(name: str, failure: LoginFailure | None, unpaired: bool = False) -> str:
     """How a login failed, in one line for the screen, the log and the diagnostics."""
-    return _LINES[failure].format(name=name)
+    return (_UNPAIRED if unpaired else _LINES[failure]).format(name=name)
 
 
 class SilentLocks:
@@ -108,6 +118,8 @@ class Silence:
         record = kept.get(mac)
         self.since: float | None = record.get("since")
         self.how: LoginFailure | None = next((f for f in LoginFailure if f.key == record.get("how")), None)
+        # The lock's own advert says it isn't paired.
+        self.unpaired: bool = record.get("unpaired", False)
         self._cancel_timer: CALLBACK_TYPE | None = None
         entry.async_on_unload(self.async_stop)
 
@@ -122,21 +134,36 @@ class Silence:
         self.how = failure
         if self.since is None:
             self.since = self._answered_at
-        self._kept.async_set(self._mac, {"since": self.since, "how": failure.key})
+        self._keep()
         self.async_show()
+
+    @callback
+    def async_paired(self, paired: bool) -> None:
+        """The lock's advert says it is paired, or that it isn't. While every login works, that is no news."""
+        if self.unpaired is not paired:
+            return
+        self.unpaired = not paired
+        if self.since is not None and self.how is not None:
+            self._keep()
+            self.async_show()
+
+    def _keep(self) -> None:
+        record = {"since": self.since, "how": self.how.key}
+        self._kept.async_set(self._mac, {**record, "unpaired": True} if self.unpaired else record)
 
     @callback
     def async_clear(self) -> None:
         """It answers again, or it is being removed: no record, no card."""
         self.async_stop()
-        self.failures, self.since, self.how = 0, None, None
+        self.failures, self.since, self.how, self.unpaired = 0, None, None, False
         self._kept.async_set(self._mac, None)
         if (device := self._device()) is not None:
-            ir.async_delete_issue(self._hass, DOMAIN, _issue_id(device))
+            for card in LEARN_MORE:
+                ir.async_delete_issue(self._hass, DOMAIN, _issue_id(card, device))
 
     @callback
     def async_show(self, _now: datetime | None = None) -> None:
-        """Put the card up if a day has passed without an answer, or wait until one has.
+        """Put the card up if a day has passed without an answer, or wait until one has. A lost pairing doesn't wait.
 
         It waits on its own timer: the next login can be half a day off. A restart takes down the card and the timer,
         so setup calls this too.
@@ -144,22 +171,27 @@ class Silence:
         self.async_stop()
         if self.since is None or self.how is None:
             return
-        if (left := self.since + SILENT_SECONDS - time.time()) > 0:
+        # A card each, so that ignoring "has stopped answering" doesn't hide a lost pairing. Only one is ever up.
+        card, other = ("unpaired", "silent") if self.unpaired else ("silent", "unpaired")
+        device = self._device()
+        if device is not None:
+            ir.async_delete_issue(self._hass, DOMAIN, _issue_id(other, device))
+        if not self.unpaired and (left := self.since + SILENT_SECONDS - time.time()) > 0:
             self._cancel_timer = async_call_later(self._hass, left, self.async_show)
             return
-        if (device := self._device()) is None:
+        if device is None:
             return
         ir.async_create_issue(
             self._hass,
             DOMAIN,
-            _issue_id(device),
+            _issue_id(card, device),
             is_fixable=False,
             # A diagnostics download lists this integration's issues. A persistent one goes out with its placeholders,
             # the lock's name among them; one that isn't goes out as an id and a date.
             is_persistent=False,
-            learn_more_url=LEARN_MORE,
+            learn_more_url=LEARN_MORE[card],
             severity=ir.IssueSeverity.WARNING,
-            translation_key=f"silent_{self.how.key}",
+            translation_key="unpaired" if self.unpaired else f"silent_{self.how.key}",
             translation_placeholders={
                 "name": device.name_by_user or device.name or self._name,
                 "since": dt_util.as_local(dt_util.utc_from_timestamp(self.since)).strftime("%Y-%m-%d %H:%M"),
@@ -177,9 +209,9 @@ class Silence:
         return dr.async_get(self._hass).async_get_device_by_identifier((DOMAIN, self._mac), self._entry_id)
 
 
-def _issue_id(device: dr.DeviceEntry) -> str:
+def _issue_id(card: str, device: dr.DeviceEntry) -> str:
     """By Home Assistant's own id for the device. A diagnostics download shows it, so never the lock's address."""
-    return f"silent_{device.id}"
+    return f"{card}_{device.id}"
 
 
 @callback

@@ -510,11 +510,11 @@ async def test_removing_the_integration_takes_every_card_with_it(lab, hass_stora
 
 def test_every_way_to_fail_has_its_words():
     texts = json.loads((ROOT / "custom_components/tuya_ble_lock/translations/en.json").read_text())["issues"]
-    assert set(texts) == {f"silent_{kind.key}" for kind in unanswered.LoginFailure}
+    assert set(texts) == {f"silent_{kind.key}" for kind in unanswered.LoginFailure} | {"unpaired"}
     assert set(SAID) == {kind.key for kind in unanswered.LoginFailure}
     for text in texts.values():
         assert "{name}" in text["title"] and "{name}" in text["description"] and "{since}" in text["description"]
-    # The card's link goes to a heading that is there.
-    anchor = unanswered.LEARN_MORE.split("#")[1]
-    headings = [line[3:] for line in (ROOT / "README.md").read_text().splitlines() if line.startswith("## ")]
-    assert anchor in [heading.lower().replace(" ", "-") for heading in headings]
+    # Each card's link goes to a heading that is there.
+    lines = (ROOT / "README.md").read_text().splitlines()
+    headings = [line.lstrip("#").strip().lower().replace(" ", "-") for line in lines if line.startswith("##")]
+    assert {link.split("#")[1] for link in unanswered.LEARN_MORE.values()} <= set(headings)

@@ -166,6 +166,10 @@
     }
   },
   "issues": {
+    "unpaired": {
+      "title": "{name} has lost its pairing",
+      "description": "{name} now says over Bluetooth that it isn't paired, so Home Assistant's keys no longer work on it. It last answered at {since}. New batteries don't bring it back, but pairing it again does.\n\n1. Delete {name} on its device page. That sends nothing to the lock.\n2. Go to **Settings > Devices & services > Add integration > Orion BLE Lock** and choose **Pair a new or reset lock**. Give it the same name, so that your automations find it.\n3. Touch its pad or keypad when the screen asks.\n\nDon't reset the lock: a reset wipes its fingerprints. A padlock that has already been reset opens for any finger until it is paired again."
+    },
     "silent_not_heard": {
       "title": "{name} has stopped answering",
       "description": "Home Assistant hasn't been able to read {name} since {since}: no Bluetooth adapter or proxy that can connect hears it.\n\nCheck that the nearest adapter or proxy is running. Then charge the lock or change its batteries.\n\nTo try again now, touch its pad or keypad, then press **Refresh status** on its page. This card goes away the next time the lock answers."
@@ -180,11 +184,11 @@
     },
     "silent_no_answer": {
       "title": "{name} has stopped answering",
-      "description": "Home Assistant hasn't been able to read {name} since {since}: it connects, then says nothing.\n\nCharge the lock or change its batteries. If it still says nothing, the lock may have been reset or paired with another app, and then Home Assistant's keys no longer work on it. Pairing it again is the last resort, because that wipes its fingerprints.\n\nTo try again now, touch its pad or keypad, then press **Refresh status** on its page. This card goes away the next time the lock answers."
+      "description": "Home Assistant hasn't been able to read {name} since {since}: it connects, then says nothing.\n\nCharge the lock or change its batteries. If it still says nothing, the lock may have been reset or paired with another app, and then Home Assistant's keys no longer work on it. Pairing it again is the last resort: a lock that still says it is paired has to be reset first, and a reset wipes its fingerprints.\n\nTo try again now, touch its pad or keypad, then press **Refresh status** on its page. This card goes away the next time the lock answers."
     },
     "silent_unreadable": {
       "title": "{name} has stopped answering",
-      "description": "Home Assistant hasn't been able to read {name} since {since}: it answers, but the answer can't be decrypted.\n\nCharge the lock or change its batteries, or put a Bluetooth proxy nearer to it. If that changes nothing, the lock may have been reset or paired with another app, and then Home Assistant's keys no longer work on it. Pairing it again is the last resort, because that wipes its fingerprints.\n\nTo try again now, touch its pad or keypad, then press **Refresh status** on its page. This card goes away the next time the lock answers."
+      "description": "Home Assistant hasn't been able to read {name} since {since}: it answers, but the answer can't be decrypted.\n\nCharge the lock or change its batteries, or put a Bluetooth proxy nearer to it. If that changes nothing, the lock may have been reset or paired with another app, and then Home Assistant's keys no longer work on it. Pairing it again is the last resort: a lock that still says it is paired has to be reset first, and a reset wipes its fingerprints.\n\nTo try again now, touch its pad or keypad, then press **Refresh status** on its page. This card goes away the next time the lock answers."
     }
   }
 }

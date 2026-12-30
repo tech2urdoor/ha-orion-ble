@@ -228,6 +228,34 @@ def fd50_advert(info: Any) -> dict | None:
     return {"uuid": uuid, "bound": bound, "protocol": 4, "product_id": product_id}
 
 
+def says_paired(advert: Any, record: dict) -> bool | None:
+    """Whether a lock held here says in its advert that it is paired; None if the advert can't say (0.4.24).
+
+    Two DL026HAs lost their pairing with their fingerprints and settings intact. Each took a connection and said
+    nothing, or slept, while its advert said "not bound" all along.
+
+    Only for the models the add screen pairs, because the card for a lost pairing sends people there. "Not paired" has
+    to come with something that names the lock: the product id, which a door lock sends in plain text only then, or a
+    padlock's uuid. The first needs no 0x07D0 data, which many proxies' copies lack.
+    """
+    product = record.get("product_id")
+    if product == PADLOCK_PRODUCT:
+        found = a201_advert(advert)
+        return found["bound"] if found is not None and found["uuid"] == record.get("uuid") else None
+    if product not in PAIRABLE_DOOR_LOCKS:
+        return None
+    data = next(
+        (bytes(data) for suuid, data in (getattr(advert, "service_data", None) or {}).items()
+         if str(suuid).lower().startswith(FD50_PREFIX)),
+        b"",
+    )
+    if len(data) < 4:
+        return None
+    if data[0] & FD50_BOUND:
+        return True
+    return False if data[4 : 4 + data[3]] == product.encode() else None
+
+
 def _with_maker_data(hass: HomeAssistant, info: Any) -> Any:
     """The advert as heard, or, when it lacks Tuya's 0x07D0 data, the freshest proxy's copy that has it.
 

@@ -163,6 +163,7 @@ def _lock(hass: HomeAssistant, entry: ConfigEntry, coordinator: Any) -> dict[str
             "seconds_since_it_last_answered": _ago(silence.since, now_wall),
             "reads_on_request": coordinator.request_reads,
             "advert_asking": coordinator._asking,
+            "advert_says_paired": coordinator.says_paired,
             "waiting_to_be_heard": coordinator._read_when_heard,
         },
         "heard": {

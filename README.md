@@ -128,12 +128,30 @@ about a day, a card under **Repairs**, at the top of **Settings**, says so and s
 | No Bluetooth adapter or proxy that can connect hears it | Check that the nearest adapter or proxy is running. Then charge the lock or change its batteries. |
 | It is heard, but the connection doesn't form | Close any phone app that uses the lock. Then a charge or new batteries, or a proxy nearer to it. |
 | It connects, but the login breaks off | A charge or new batteries, or a proxy nearer to it. |
-| It connects, then says nothing | A charge or new batteries. If that changes nothing, the lock may have been reset or paired with another app, and has to be paired again. |
+| It connects, then says nothing | A charge or new batteries. If that changes nothing, the lock may have been paired with another app, and has to be reset and paired again. |
 | It answers, but the answer can't be decrypted | The same, or a proxy nearer to it. |
 
-Pairing a lock again wipes its fingerprints, so leave that until last. **Refresh status** on the lock's page tries at
+A reset wipes a lock's fingerprints, so leave that until last. **Refresh status** on the lock's page tries at
 once, and says on screen how the login failed. The card goes away the next time the lock answers. Until then the lock's
 page keeps showing what it last reported.
+
+### When a lock loses its pairing
+
+A lock can lose its pairing without being reset. Two DL026HAs did on the same day, for no reason found. They kept their
+fingerprints but answered nothing from Home Assistant, and new batteries didn't help the one that got them. A lock in
+that state says over Bluetooth that it isn't paired. The DL026HA then also sleeps between touches, so it is heard only
+for a while after one.
+
+As soon as a lock says so and a login to it has failed, a card under **Repairs** says it has lost its pairing. This one
+doesn't wait a day. To pair the lock again:
+
+1. Delete it on its device page. That sends nothing to the lock.
+2. Add it again with **Pair a new or reset lock**, under the same name, so that your automations find it.
+3. Touch its pad or keypad when the screen asks.
+
+Don't reset it first, because a reset wipes its fingerprints. Paired again without one, both DL026HAs kept all of
+theirs. That hasn't been tried on a padlock. A DL101HA that has been reset opens for any finger until it is paired
+again.
 
 ## Services
 
