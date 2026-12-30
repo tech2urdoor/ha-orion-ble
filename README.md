@@ -118,7 +118,9 @@ Fingerprints added in another app before have no name here, so the device page c
 
 ## When a lock stops answering
 
-Home Assistant logs in to each lock every 12 hours to read it, and in between when the lock asks to be read. A lock that
+Home Assistant logs in to each lock every 12 hours to read it, and in between when the lock asks to be read. After a
+read it lets go of a DL026HA as soon as the lock has gone quiet, to spare its battery. Reloading the integration doesn't
+read a lock again that was read in the last 12 hours, so press **Refresh status** when you want a new reading. A lock that
 asks and then doesn't answer is tried again after 15 minutes, then after 1 hour, then after 4 hours, and from then on
 every 12 hours. There are no more tries than that because each one uses its battery. Once every login has failed for
 about a day, a card under **Repairs**, at the top of **Settings**, says so and says how:

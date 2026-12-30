@@ -77,7 +77,12 @@ POLL_INTERVAL = timedelta(hours=12)
 # to 0.4.21 nothing tried before the next poll. Every try uses its battery, so there are three, and then only the poll.
 REQUEST_RETRIES = (timedelta(minutes=15), timedelta(hours=1), timedelta(hours=4))
 
-# Keep BLE connection alive for this long after last operation
+# Keep BLE connection alive for this long after last operation. After a read or a changed setting, a profile's
+# "quiet_disconnect" lets go sooner: once the lock has sent nothing for that many seconds (0.4.25). An open link
+# costs the lock's battery, and the minute was about five sixths of every read. A DL026HA sends its report about 1 s
+# after the login and twice more, 3.6 s apart, so it is done 5 s after the last. An unlock keeps the minute, in which
+# the door locking itself is heard. The padlocks have none: one may ignore a login for five minutes after its last,
+# so a press just after a read needs the link that is still up.
 IDLE_DISCONNECT_SECONDS = 60
 
 # The longest an unlock waits for a padlock to finish what it sends after a login (0.4.7).
@@ -139,6 +144,7 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
         self._op_lock = asyncio.Lock()
         self._profile = profile
         self._idle_timer: asyncio.TimerHandle | None = None
+        self._link_until = 0.0  # hass.loop.time()
         self._listener_task: asyncio.Task | None = None
         self._persistent_connection: bool = False
         self._keepalive_task: asyncio.Task | None = None
@@ -360,18 +366,32 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
         if activity.get("from_log"):
             self._activity_seen.append((activity["dp"], activity["value"], activity["at"]))
 
-    def _reset_idle_timer(self) -> None:
-        """Reset the idle disconnect timer. Call after every operation."""
+    def _reset_idle_timer(self, quiet: float | None = None) -> None:
+        """Reset the idle disconnect timer. Call after every operation.
+
+        With `quiet`, the link goes once the lock has sent nothing for that long, or after the full time.
+        """
         if self._idle_timer is not None:
             self._idle_timer.cancel()
             self._idle_timer = None
         if not self._persistent_connection:
-            loop = self.hass.loop
-            self._idle_timer = loop.call_later(
-                IDLE_DISCONNECT_SECONDS, lambda: asyncio.ensure_future(self._idle_disconnect())
-            )
+            self._link_until = self.hass.loop.time() + IDLE_DISCONNECT_SECONDS
+            self._start_idle_timer(quiet)
         # Start background listener if not already running
         self._start_listener()
+
+    def _start_idle_timer(self, quiet: float | None) -> None:
+        """Set the timer for when the link may go."""
+        left = self._link_until - self.hass.loop.time()
+        if quiet is not None:
+            left = min(left, quiet - self._session.quiet_for())
+        self._idle_timer = self.hass.loop.call_later(
+            max(0.0, left), lambda: asyncio.ensure_future(self._idle_disconnect(quiet))
+        )
+
+    def _let_go_when_quiet(self) -> None:
+        """After a read or a changed setting: nothing more is expected of the lock (0.4.25)."""
+        self._reset_idle_timer(self._profile.get("quiet_disconnect"))
 
     def _start_listener(self) -> None:
         """Start background task that processes incoming BLE notifications."""
@@ -414,8 +434,8 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
             _LOGGER.debug("Notification listener error: %s", exc)
         _LOGGER.debug("Notification listener stopped")
 
-    async def _idle_disconnect(self) -> None:
-        """Disconnect after idle timeout."""
+    async def _idle_disconnect(self, quiet: float | None = None) -> None:
+        """Disconnect after idle timeout, or wait on if the lock has sent something since the timer was set."""
         self._idle_timer = None
         if self._persistent_connection:
             return  # persistent mode — don't disconnect
@@ -424,13 +444,52 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
             # mid-refresh). It resets the timer itself when it finishes.
             return
         if self._session.is_connected:
-            _LOGGER.debug("Idle timeout (%ds), disconnecting BLE", IDLE_DISCONNECT_SECONDS)
+            if quiet is not None and self._session.quiet_for() < quiet and self.hass.loop.time() < self._link_until:
+                self._start_idle_timer(quiet)
+                return
+            _LOGGER.debug("%s: nothing more to do, disconnecting BLE", self._mac)
             await self._session.async_disconnect()
         # Listener will exit on its own when is_connected becomes False
 
     @property
     def persistent_connection(self) -> bool:
         return self._persistent_connection
+
+    # ---- reloads ----
+    #
+    # Adding or deleting one lock reloads them all, and up to 0.4.24 every lock was then read. Now a lock whose last
+    # login is recent and left nothing open isn't: the reload hands over what it said. A restart of Home Assistant
+    # still reads every lock, because nobody was listening while it was down.
+
+    @callback
+    def async_hand_over(self) -> dict[str, Any] | None:
+        """What the next coordinator for this lock needs to go on without a read, or None if it should read."""
+        since = self._session.since_login()
+        if (since is None or not self.last_update_success or self.silence.since is not None or self._asking
+                or self._op_lock.locked() or self._recheck_cancel is not None or self._read_when_heard):
+            return None
+        return {
+            "record": dict(self._device_data),
+            "login_at": time.time() - since,
+            "state": dict(self.state),
+            "battery_reported_at": self.battery_reported_at,
+            "battery_low_at": self.battery_low_at,
+        }
+
+    @callback
+    def async_take_over(self, kept: dict[str, Any] | None) -> bool:
+        """Go on from what the coordinator before the reload knew. False: read the lock."""
+        if kept is None or kept["record"] != self._device_data:
+            return False
+        since = max(0.0, time.time() - kept["login_at"])
+        if since >= POLL_INTERVAL.total_seconds():
+            return False
+        self.state.update(kept["state"])
+        self.battery_reported_at = kept["battery_reported_at"]
+        self.battery_low_at = kept["battery_low_at"]
+        self._session.resume_after(since)
+        self.update_interval = POLL_INTERVAL - timedelta(seconds=since)
+        return True
 
     # ---- reading a padlock again after an unlock ----
     #
@@ -750,7 +809,7 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
                         _LOGGER.debug("Status query: %d DPs: %s", len(dps), [d["id"] for d in dps])
                     except Exception as exc:
                         _LOGGER.debug("Status query failed for %s: %s", self._mac, exc)
-                self._reset_idle_timer()
+                self._let_go_when_quiet()
             except LockResting:
                 if self._asking:
                     # It still has something to hand over, and its flag staying up is no new request, so up to 0.4.21
@@ -1059,7 +1118,7 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
             self.state["volume"] = volume
             await self._fetch_status()
             self.async_set_updated_data(self.state)
-            self._reset_idle_timer()
+            self._let_go_when_quiet()
 
     async def async_set_passage_mode(self, passage_on: bool) -> None:
         """Toggle passage mode. Inverted from DP 33 (auto_lock).
@@ -1079,7 +1138,7 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
             self.state["auto_lock"] = auto_lock_val
             await self._fetch_status()
             self.async_set_updated_data(self.state)
-            self._reset_idle_timer()
+            self._let_go_when_quiet()
 
     async def async_set_auto_lock_time(self, seconds: int) -> None:
         alt_cfg = self._profile.get("entities", {}).get("auto_lock_time_number")
@@ -1093,4 +1152,4 @@ class TuyaBLELockCoordinator(DataUpdateCoordinator):
             self.state["auto_lock_time"] = seconds
             await self._fetch_status()
             self.async_set_updated_data(self.state)
-            self._reset_idle_timer()
+            self._let_go_when_quiet()

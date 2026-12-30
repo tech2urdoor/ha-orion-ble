@@ -189,6 +189,7 @@ class TuyaBLELockSession:
         # ones; after that it answered 9 of 10. Timed from the device-info answer, by this clock.
         self._login_rest = login_rest
         self._last_login: float | None = None
+        self._last_heard = float("-inf")
         self.plain_answers = False
         self._client: BleakClientWithServiceCache | None = None
         self._seq = ble_protocol.SequenceCounter()
@@ -302,6 +303,7 @@ class TuyaBLELockSession:
     def _on_notify(self, sender, data):
         # The address on every line: two padlocks logging in at once interleave (2026-11-20).
         _LOGGER.debug("%s: BLE NOTIFY received: len=%d hex=%s", self._address, len(data), bytes(data)[:40].hex())
+        self._last_heard = time.monotonic()
         self._notif_buf.append(bytes(data))
 
     async def _ask_device_info(self, body: bytes, wait: float) -> list[bytes]:
@@ -581,6 +583,18 @@ class TuyaBLELockSession:
         if not self._login_rest or self._last_login is None:
             return 0.0
         return max(0.0, self._login_rest - (time.monotonic() - self._last_login))
+
+    def quiet_for(self) -> float:
+        """Seconds since the lock last sent anything."""
+        return time.monotonic() - self._last_heard
+
+    def since_login(self) -> float | None:
+        """Seconds since the last login that worked, None before the first."""
+        return None if self._last_login is None else time.monotonic() - self._last_login
+
+    def resume_after(self, since_login: float) -> None:
+        """Take over from the session a reload ended: a lock's rest goes on whoever holds its keys."""
+        self._last_login = time.monotonic() - since_login
 
     async def async_wait_out_login_rest(self) -> float:
         """Wait until the rest after the last login is over; the seconds it had left (0: no wait)."""

@@ -195,6 +195,7 @@ async def background_done(hass, limit: float = 30.0) -> None:
     Assistant's clock is put past the idle time, so the integration's own timer drops the link and the listener
     ends. A test goes on from where the real minute left it: link down, nothing running.
     """
+    from custom_components.tuya_ble_lock.const import DOMAIN
     from custom_components.tuya_ble_lock.coordinator import IDLE_DISCONNECT_SECONDS
 
     loop = asyncio.get_running_loop()
@@ -209,4 +210,7 @@ async def background_done(hass, limit: float = 30.0) -> None:
         if working:
             await asyncio.wait(working, timeout=limit)
         else:
+            for entry in hass.config_entries.async_loaded_entries(DOMAIN):
+                for lock in entry.runtime_data.coordinators.values():
+                    lock._session._last_heard = float("-inf")  # nothing was heard in that minute
             async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=IDLE_DISCONNECT_SECONDS))

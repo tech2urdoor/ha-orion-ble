@@ -27,6 +27,9 @@ from .unanswered import SilentLocks, async_clear_all
 
 _LOGGER = logging.getLogger(__name__)
 
+# hass.data[DOMAIN] key: what the locks said before a reload, by address, so they needn't be read again (0.4.25).
+HANDED_OVER = "handed_over"
+
 # All platforms — switch is always loaded (persistent connection switch)
 ALL_PLATFORMS = [
     Platform.LOCK,
@@ -145,6 +148,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Create coordinators for each known device
     from .coordinator import TuyaBLELockCoordinator
 
+    handed_over: dict[str, dict] = hass.data[DOMAIN].pop(HANDED_OVER, {})
     coordinators: dict[str, TuyaBLELockCoordinator] = {}
     profiles: dict[str, dict] = {}
 
@@ -184,7 +188,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 hass,
                 _async_update_ble,
                 BluetoothCallbackMatcher({ADDRESS: mac}),
-                bluetooth.BluetoothScanningMode.ACTIVE,
+                # Active makes a proxy ask the lock for its scan response, 10 s in every 5 minutes. A padlock's request
+                # flag is in there; a DL026HA's is in the advert itself, so it isn't made to send any (0.4.25).
+                bluetooth.BluetoothScanningMode.PASSIVE
+                if profile.get("passive_advert")
+                else bluetooth.BluetoothScanningMode.ACTIVE,
             )
         )
 
@@ -195,6 +203,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         coordinators[mac] = coordinator
         coordinator.silence.async_show()  # a restart took down the card of a lock that had stopped answering
 
+        if coordinator.async_take_over(handed_over.get(mac)):
+            continue
         # One-shot status fetch in background
         entry.async_create_background_task(
             hass, coordinator.async_one_shot_status(),
@@ -217,6 +227,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data: TuyaBLELockData = entry.runtime_data
+    handed_over = {
+        mac: kept for mac, lock in data.coordinators.items() if (kept := lock.async_hand_over()) is not None
+    }
     for coordinator in data.coordinators.values():
         coordinator._stopping = True
         coordinator.cancel_recheck()
@@ -229,6 +242,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     unloaded = await hass.config_entries.async_unload_platforms(entry, data.platforms)
     if unloaded:
         hass.data.get(DOMAIN, {}).pop("device_store", None)
+        hass.data.setdefault(DOMAIN, {})[HANDED_OVER] = handed_over
     return unloaded
 
 
@@ -256,6 +270,7 @@ async def async_remove_config_entry_device(
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Removing the integration deletes every stored lock credential."""
+    hass.data.get(DOMAIN, {}).pop(HANDED_OVER, None)
     await DeviceStore(hass).async_remove()
     await SilentLocks(hass).async_remove()
     async_clear_all(hass)

@@ -7,6 +7,8 @@
   "category": "jtmspro",
   "protocol_version": 4,
   "read_on_request": true,
+  "passive_advert": true,
+  "quiet_disconnect": 5,
   "login_device_info_body": "00f3",
   "pair_member": true,
   "auto_push_wait": 0.5,
